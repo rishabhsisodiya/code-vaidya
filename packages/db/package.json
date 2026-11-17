@@ -1,0 +1,48 @@
+{
+  "name": "@codevaidya/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "@codevaidya/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./nest": {
+      "@codevaidya/source": "./src/nest.ts",
+      "types": "./dist/nest.d.ts",
+      "default": "./dist/nest.js"
+    }
+  },
+  "scripts": {
+    "postinstall": "prisma generate",
+    "generate": "prisma generate",
+    "build": "prisma generate && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "migrate": "node --env-file-if-exists=${CV_ENV_FILE:-../../.env} ../../node_modules/prisma/build/index.js migrate dev",
+    "migrate:deploy": "node --env-file-if-exists=${CV_ENV_FILE:-../../.env} ../../node_modules/prisma/build/index.js migrate deploy",
+    "seed": "tsc -p tsconfig.build.json && node --env-file-if-exists=${CV_ENV_FILE:-../../.env} dist/seed.js"
+  },
+  "dependencies": {
+    "@codevaidya/shared": "*",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "@nestjs/common": "^12.5.1",
+    "nestjs-pino": "^5.3.2"
+  },
+  "peerDependenciesMeta": {
+    "@nestjs/common": {
+      "optional": true
+    },
+    "nestjs-pino": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "prisma": "7.10.1"
+  }
+}

@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Vaidya Prototype</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c8641a'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 10.5 L4.5 16 L9 21.5'/%3E%3Cpath d='M23 10.5 L27.5 16 L23 21.5'/%3E%3Cpath d='M10.5 16 H13 L14.8 11.2 L17.4 21 L19.2 16 H21.5'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: an operator's console. Slim top bar, view tabs, dense rows with state pills; turmeric accent on cool slate. */
+:root{
+  --bg:#f4f5f3; --surface:#ffffff; --ink:#1b2128; --muted:#5d6672; --line:#dfe2e0;
+  --accent:#c8641a; --accent-soft:#fbeadb;
+  --ok:#1f8a5b; --ok-soft:#e1f3ea; --warn:#b7791f; --warn-soft:#fbf0d9; --bad:#c2372f; --bad-soft:#fbe3e1;
+  --code-bg:#1d232b; --code-ink:#dfe6ee;
+  --f-display:"Familjen Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --f-body:"IBM Plex Sans", "Segoe UI", Roboto, sans-serif;
+  --f-mono:"IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#12161b; --surface:#1a2027; --ink:#e6eaee; --muted:#9aa4af; --line:#2b333c;
+    --accent:#e8873f; --accent-soft:#3a2617;
+    --ok:#4cc38a; --ok-soft:#173327; --warn:#e0a84a; --warn-soft:#382c15; --bad:#f06b62; --bad-soft:#3b1c1a;
+    --code-bg:#0c0f13; --code-ink:#dfe6ee; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#12161b; --surface:#1a2027; --ink:#e6eaee; --muted:#9aa4af; --line:#2b333c;
+  --accent:#e8873f; --accent-soft:#3a2617;
+  --ok:#4cc38a; --ok-soft:#173327; --warn:#e0a84a; --warn-soft:#382c15; --bad:#f06b62; --bad-soft:#3b1c1a;
+  --code-bg:#0c0f13; --code-ink:#dfe6ee; color-scheme: dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg); color:var(--ink); font:15px/1.5 var(--f-body);}
+h1,h2,h3{font-family:var(--f-display); text-wrap:balance; margin:0; letter-spacing:-.01em}
+h1{font-size:26px} h2{font-size:19px} h3{font-size:15px}
+a{color:var(--accent)}
+code,.mono{font-family:var(--f-mono); font-size:13px}
+button{font:inherit; cursor:pointer}
+:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+
+.topbar{display:flex; align-items:center; gap:16px; padding:12px 20px; background:var(--surface); border-bottom:1px solid var(--line); flex-wrap:wrap}
+.brand{display:flex; align-items:center; gap:10px; font-family:var(--f-display); font-weight:700; font-size:18px}
+.brand-mark{width:28px; height:28px; flex:none; --logo-bg:var(--accent); --logo-ink:#fff}
+.wordmark{display:inline-flex; align-items:baseline; gap:1px; line-height:1}
+.wm-code{font-family:var(--f-mono); font-weight:500; color:var(--accent); font-size:.82em}
+.wm-name{font-family:var(--f-display); font-weight:700}
+.logo-grid{display:grid; grid-template-columns:repeat(3,1fr); gap:16px}
+@media (max-width:860px){.logo-grid{grid-template-columns:1fr}}
+.logo-card{border:1px solid var(--line); border-radius:10px; padding:28px 18px; display:grid; place-items:center; gap:14px; min-height:170px}
+.logo-card .cap{font-size:12px; color:var(--muted)}
+.lockup{display:flex; align-items:center; gap:12px; font-size:34px}
+.lockup svg{width:52px; height:52px}
+.on-dark{background:#12161b; color:#e6eaee; border-color:#12161b}
+.on-dark .cap{color:#9aa4af}
+.on-accent{background:#c8641a; color:#fff; border-color:#c8641a}
+.on-accent .cap{color:#fde3cf}
+.sizes{display:flex; align-items:end; gap:18px}
+.sizes div{display:grid; justify-items:center; gap:6px; font-size:11px; color:var(--muted); font-family:var(--f-mono)}
+.brand small{font-family:var(--f-body); font-weight:400; color:var(--muted); font-size:12px}
+.proto{margin-left:auto; font-size:12px; color:var(--muted); border:1px dashed var(--line); padding:3px 10px; border-radius:20px}
+nav.tabs{display:flex; gap:4px; padding:10px 20px 0; overflow-x:auto; border-bottom:1px solid var(--line); background:var(--surface)}
+nav.tabs a{padding:8px 12px; text-decoration:none; color:var(--muted); border-bottom:2px solid transparent; white-space:nowrap; font-weight:500}
+nav.tabs a[aria-current="page"]{color:var(--ink); border-bottom-color:var(--accent)}
+nav.tabs a .step{font-family:var(--f-mono); font-size:11px; color:var(--accent); margin-right:6px}
+
+main{max-width:1180px; margin:0 auto; padding:24px 20px 60px; display:grid; gap:20px}
+.view{display:none; gap:20px}
+.view.active{display:grid}
+.lede{color:var(--muted); max-width:70ch; margin:4px 0 0}
+.panel{background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:18px}
+.panel-head{display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin-bottom:12px; flex-wrap:wrap}
+.grid2{display:grid; grid-template-columns:2fr 1fr; gap:20px}
+@media (max-width:860px){.grid2{grid-template-columns:1fr}}
+
+.tiles{display:grid; grid-template-columns:repeat(4,1fr); gap:12px}
+@media (max-width:700px){.tiles{grid-template-columns:repeat(2,1fr)}}
+.tile{background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:14px 16px}
+.tile b{display:block; font-family:var(--f-display); font-size:28px; line-height:1.1}
+.tile span{color:var(--muted); font-size:13px}
+.tile.bad{border-left:4px solid var(--bad)} .tile.warn{border-left:4px solid var(--warn)}
+
+.pill{display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:2px 9px; border-radius:20px; white-space:nowrap}
+.pill::before{content:""; width:7px; height:7px; border-radius:50%; background:currentColor}
+.pill.ok{color:var(--ok); background:var(--ok-soft)} .pill.warn{color:var(--warn); background:var(--warn-soft)} .pill.bad{color:var(--bad); background:var(--bad-soft)}
+.pill.plain{color:var(--muted); background:var(--bg)}
+.chip{font-size:11px; font-family:var(--f-mono); padding:2px 7px; border-radius:5px; border:1px solid var(--line); color:var(--muted); white-space:nowrap}
+.chip.src-log{color:var(--accent); border-color:var(--accent)}
+.chip.src-client{color:#6a5acd; border-color:#6a5acd}
+.chip.src-down{color:var(--bad); border-color:var(--bad)}
+.chip.src-browser{color:var(--ok); border-color:var(--ok)}
+
+.table-wrap{overflow-x:auto}
+table{width:100%; border-collapse:collapse; font-size:14px}
+th{text-align:left; font-weight:500; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; padding:8px 10px; border-bottom:1px solid var(--line)}
+td{padding:11px 10px; border-bottom:1px solid var(--line); vertical-align:middle}
+tr.click{cursor:pointer} tr.click:hover td{background:var(--bg)}
+td .sub{display:block; color:var(--muted); font-size:12px}
+.spark{display:block}
+
+.btn{border:1px solid var(--line); background:var(--surface); color:var(--ink); padding:7px 14px; border-radius:7px; font-weight:500}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent); border-color:var(--accent); color:#fff}
+.row{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+.kv{display:grid; grid-template-columns:auto 1fr; gap:6px 14px; font-size:14px}
+.kv dt{color:var(--muted)} .kv dd{margin:0}
+.checklist{list-style:none; padding:0; margin:0; display:grid; gap:10px}
+.checklist li{display:flex; gap:10px; align-items:flex-start; font-size:14px}
+.tick{flex:none; width:20px; height:20px; border-radius:50%; display:grid; place-items:center; font-size:12px; color:#fff; background:var(--ok)}
+.tick.no{background:var(--line); color:var(--muted)}
+
+pre.code{background:var(--code-bg); color:var(--code-ink); padding:14px; border-radius:8px; overflow-x:auto; font:12.5px/1.6 var(--f-mono); margin:0}
+pre.code .dim{color:#7d8894} pre.code .err{color:#ff8a80} pre.code .hl{color:#ffd28a}
+.ai-box{border:1px solid var(--accent); background:var(--accent-soft); border-radius:8px; padding:14px; display:none}
+.ai-box.show{display:block}
+.timeline{list-style:none; margin:0; padding:0; display:grid; gap:10px; font-size:14px}
+.timeline li{display:grid; grid-template-columns:110px 1fr; gap:10px}
+.timeline time{color:var(--muted); font-family:var(--f-mono); font-size:12px}
+
+/* client report page */
+.client-frame{max-width:560px; margin:0 auto; width:100%; background:var(--surface); border:1px solid var(--line); border-radius:12px; overflow:hidden}
+.client-head{padding:16px 20px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; gap:10px}
+.client-body{padding:20px; display:grid; gap:14px}
+label{font-weight:500; font-size:14px; display:grid; gap:6px}
+input[type=text],textarea,select{font:inherit; padding:9px 11px; border:1px solid var(--line); border-radius:7px; background:var(--bg); color:var(--ink)}
+textarea{min-height:96px; resize:vertical}
+.drop{border:2px dashed var(--line); border-radius:8px; padding:18px; text-align:center; color:var(--muted); font-size:14px}
+.drop input{display:block; margin:8px auto 0}
+.thanks{display:none; text-align:center; padding:30px 20px}
+.urlbar{font-family:var(--f-mono); font-size:12px; color:var(--muted); background:var(--bg); padding:6px 10px; border-radius:6px; overflow-x:auto; white-space:nowrap}
+
+/* email */
+.mail{max-width:640px; width:100%; margin:0 auto; background:var(--surface); border:1px solid var(--line); border-radius:12px; overflow:hidden}
+.mail-meta{padding:14px 20px; border-bottom:1px solid var(--line); font-size:13px; display:grid; gap:2px}
+.mail-meta b{font-size:16px; font-family:var(--f-display); margin-bottom:4px}
+.mail-body{padding:20px; display:grid; gap:14px; font-size:14px}
+.mail-cta{display:inline-block; background:var(--accent); color:#fff; padding:9px 16px; border-radius:7px; text-decoration:none; font-weight:600}
+.rules td:last-child{text-align:right}
+.meter{height:8px; background:var(--bg); border-radius:4px; overflow:hidden; border:1px solid var(--line)}
+.meter i{display:block; height:100%; background:var(--accent)}
+
+/* setup player */
+.player{display:grid; grid-template-columns:320px 1fr; gap:0; background:var(--surface); border:1px solid var(--line); border-radius:12px; overflow:hidden}
+@media (max-width:860px){.player{grid-template-columns:1fr}}
+.steps{list-style:none; margin:0; padding:10px; border-right:1px solid var(--line); display:grid; gap:4px; align-content:start}
+.steps li button{width:100%; text-align:left; background:none; border:none; padding:10px 12px; border-radius:8px; color:var(--muted); display:grid; grid-template-columns:28px 1fr; gap:6px; align-items:start}
+.steps li button .n{font-family:var(--f-mono); font-size:12px; width:22px; height:22px; border-radius:50%; border:1px solid var(--line); display:grid; place-items:center}
+.steps li button .who{display:block; font-size:11px; text-transform:uppercase; letter-spacing:.05em}
+.steps li button[aria-current="step"]{background:var(--accent-soft); color:var(--ink)}
+.steps li button[aria-current="step"] .n{background:var(--accent); color:#fff; border-color:var(--accent)}
+.stage{padding:20px; display:grid; gap:14px; align-content:start; min-height:440px}
+.stage-top{display:flex; justify-content:space-between; gap:12px; align-items:center; flex-wrap:wrap}
+.progress{height:4px; background:var(--bg); border-radius:2px; overflow:hidden}
+.progress i{display:block; height:100%; width:0; background:var(--accent)}
+.screen{border:1px solid var(--line); border-radius:10px; overflow:hidden; background:var(--bg)}
+.screen-bar{display:flex; gap:6px; padding:8px 12px; background:var(--surface); border-bottom:1px solid var(--line); align-items:center; font-size:12px; color:var(--muted)}
+.screen-bar i{width:9px; height:9px; border-radius:50%; background:var(--line)}
+.screen-body{padding:16px; min-height:250px}
+.term{background:var(--code-bg); color:var(--code-ink); font:13px/1.7 var(--f-mono); padding:16px; min-height:250px; white-space:pre-wrap; margin:0}
+.term .p{color:var(--accent)} .term .g{color:#6fd39b} .term .d{color:#7d8894}
+.caret{display:inline-block; width:8px; height:15px; background:var(--code-ink); vertical-align:-2px; animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.fadein{animation:fade .5s ease both}
+@keyframes fade{from{opacity:.0; transform:translateY(6px)} to{opacity:1; transform:none}}
+.mini-form{display:grid; gap:10px; max-width:440px}
+.mini-field{display:grid; gap:3px; font-size:13px}
+.mini-field span{color:var(--muted); font-size:12px}
+.mini-field div{background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:7px 10px; font-family:var(--f-mono); font-size:12.5px; min-height:33px}
+.who-tag{font-size:12px; font-weight:600; padding:3px 10px; border-radius:20px}
+.who-you{background:var(--accent-soft); color:var(--accent)}
+.who-server{background:var(--ok-soft); color:var(--ok)}
+.who-client{background:#ece9fb; color:#5a4bbf}
+:root[data-theme="dark"] .who-client{background:#2a2545; color:#b3a8ff}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .who-client{background:#2a2545; color:#b3a8ff}}
+.note{font-size:13px; color:var(--muted)}
+label.inline{font-size:12px; color:var(--muted); font-weight:500}
+pre.tail{height:300px; overflow-y:auto}
+pre.code .info{color:#9ec4ff} pre.code .mark{background:#5a4210; color:#ffd28a}
+.app-mock{position:relative; min-height:290px; padding:16px; background:var(--surface)}
+.app-mock-page{display:grid; gap:10px; max-width:300px}
+.app-line{height:10px; border-radius:5px; background:var(--line)} .app-line.short{width:60%}
+.app-btn{justify-self:start; background:var(--ink); color:var(--surface); font-size:12px; padding:6px 12px; border-radius:6px; font-weight:600}
+.fab{position:absolute; right:16px; bottom:16px; background:var(--accent); color:#fff; font-size:12px; font-weight:600; padding:8px 14px; border-radius:20px; box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.wpanel{position:absolute; right:16px; bottom:58px; width:min(290px, calc(100% - 32px)); background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:12px; display:grid; gap:8px; font-size:12.5px; box-shadow:0 8px 24px rgba(0,0,0,.14)}
+.wshot{border:1px dashed var(--line); border-radius:6px; padding:16px 8px; text-align:center; color:var(--muted)}
+.wtext{background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:6px 8px}
+.wopt{font-weight:400; font-size:12.5px; display:flex; gap:6px; align-items:center}
+.wsend{background:var(--accent); justify-self:end; color:#fff}
+.opt-grid{display:grid; grid-template-columns:1fr 1fr; gap:20px; align-items:start}
+@media (max-width:860px){.opt-grid{grid-template-columns:1fr}}
+@media (prefers-reduced-motion: reduce){ .fadein{animation:none} .caret{animation:none} }
+</style>
+</head>
+<body>
+<!-- Logo: code brackets < > with a heartbeat line where the slash would be. Code + healer. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="cv-mark" viewBox="0 0 32 32">
+    <rect x="0" y="0" width="32" height="32" rx="8" style="fill:var(--logo-bg)"/>
+    <g fill="none" style="stroke:var(--logo-ink)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 10.5 L4.5 16 L9 21.5"/>
+      <path d="M23 10.5 L27.5 16 L23 21.5"/>
+      <path d="M10.5 16 H13 L14.8 11.2 L17.4 21 L19.2 16 H21.5"/>
+    </g>
+  </symbol>
+</svg>
+<header class="topbar">
+  <div class="brand"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#cv-mark"/></svg><span class="wordmark"><span class="wm-code">code</span><span class="wm-name">Vaidya</span></span><small>by Rirote Global</small></div>
+  <span class="proto">Prototype · sample data · nothing here is live</span>
+</header>
+<nav class="tabs" aria-label="Prototype screens">
+  <a href="#overview"><span class="step">01</span>All projects</a>
+  <a href="#project"><span class="step">02</span>Project: Homekaara</a>
+  <a href="#issue"><span class="step">03</span>Issue detail</a>
+  <a href="#logs"><span class="step">04</span>Logs</a>
+  <a href="#client-report"><span class="step">05</span>Client report page</a>
+  <a href="#email"><span class="step">06</span>Email alert</a>
+  <a href="#setup"><span class="step">07</span>Setup walkthrough</a>
+  <a href="#logo"><span class="step">08</span>Logo</a>
+</nav>
+
+<main>
+
+<!-- 01 OVERVIEW -->
+<section class="view" id="v-overview" aria-label="All projects">
+  <div>
+    <h1>All projects</h1>
+    <p class="lede">The first screen you open: every client app, whether it's up, and what needs you. Click a row to open the project.</p>
+  </div>
+  <div class="tiles">
+    <div class="tile"><b class="num">6</b><span>apps watched</span></div>
+    <div class="tile bad"><b class="num">1</b><span>down right now</span></div>
+    <div class="tile warn"><b class="num">5</b><span>open issues</span></div>
+    <div class="tile"><b class="num">2</b><span>client reports this week</span></div>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><h2>Apps</h2><button class="btn primary" type="button" data-go="setup">+ Add project</button></div>
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th>App</th><th>Status</th><th>Uptime, 7 days</th><th>Open issues</th><th>SSL / domain</th><th>GitHub repo</th></tr></thead>
+      <tbody id="proj-rows"></tbody>
+    </table>
+    </div>
+  </div>
+</section>
+
+<!-- 02 PROJECT -->
+<section class="view" id="v-project" aria-label="Project detail">
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1>Homekaara · Interio app</h1>
+      <p class="lede">Client: Homekaara (curtains and blinds). Repo <a href="#project">rishabhsisodiya/interio-app</a> · branch <code>main</code> · last deploy 2 days ago (<code>a41c9e2</code>)</p>
+    </div>
+    <span class="pill warn">Degraded</span>
+  </div>
+  <div class="grid2">
+    <div class="panel">
+      <div class="panel-head"><h2>Issue inbox</h2><span class="note">Every source in one list. Repeats are grouped, never duplicated.</span></div>
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th>Issue</th><th>Source</th><th>Count</th><th>Last seen</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr class="click" data-go="issue"><td>TypeError: Cannot read properties of undefined (reading 'price')<span class="sub">interio-api · quotation.service.ts</span></td><td><span class="chip src-log">PM2 log</span></td><td class="num">47</td><td>6 min ago</td><td><span class="pill bad">New</span></td></tr>
+          <tr class="click" data-go="client-report"><td>"Quotation PDF not downloading for dealer"<span class="sub">Reported by Homekaara staff · 1 video, 2 screenshots</span></td><td><span class="chip src-client">Client report</span></td><td class="num">1</td><td>1 h ago</td><td><span class="pill warn">Working</span></td></tr>
+          <tr><td>admin.homekaara.in responded in 9.4 s<span class="sub">threshold 3 s</span></td><td><span class="chip src-down">URL check</span></td><td class="num">12</td><td>20 min ago</td><td><span class="pill warn">Working</span></td></tr>
+          <tr><td>ChunkLoadError: Loading chunk 812 failed<span class="sub">browser · /products/blinds</span></td><td><span class="chip src-browser">Browser</span></td><td class="num">3</td><td>yesterday</td><td><span class="pill plain">Snoozed</span></td></tr>
+          <tr><td>ECONNREFUSED 127.0.0.1:5432<span class="sub">interio-api · crash loop, 14 restarts</span></td><td><span class="chip src-log">PM2 log</span></td><td class="num">1</td><td>4 days ago</td><td><span class="pill ok">Fixed</span></td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+    <div style="display:grid; gap:20px; align-content:start">
+      <div class="panel">
+        <h2 style="margin-bottom:12px">App status</h2>
+        <table>
+          <tbody>
+            <tr><td>homekaara.in<span class="sub">every 2 min</span></td><td><span class="pill ok">Up · 410 ms</span></td></tr>
+            <tr><td>admin.homekaara.in<span class="sub">every 2 min</span></td><td><span class="pill warn">Slow · 9.4 s</span></td></tr>
+            <tr><td>api.homekaara.in/health<span class="sub">expects "ok"</span></td><td><span class="pill ok">Up · 120 ms</span></td></tr>
+          </tbody>
+        </table>
+        <dl class="kv" style="margin-top:12px">
+          <dt>SSL expires</dt><dd>in 61 days</dd>
+          <dt>Domain expires</dt><dd>in 212 days</dd>
+        </dl>
+      </div>
+      <div class="panel">
+        <h2 style="margin-bottom:12px">Setup</h2>
+        <ul class="checklist">
+          <li><span class="tick">✓</span><div>URL checks<span class="sub note">Run from Code Vaidya; nothing installed on the client's side</span></div></li>
+          <li><span class="tick">✓</span><div>PM2 agent connected<span class="sub note">server hk-prod-1 · reading 2 processes</span></div></li>
+          <li><span class="tick no">–</span><div>Browser snippet<span class="sub note">Optional. Catches front-end errors and adds the in-app report button</span></div></li>
+          <li><span class="tick">✓</span><div>Client report link<span class="sub note mono">codevaidya.riroteglobal.com/r/hk-7f3a</span></div></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 03 ISSUE -->
+<section class="view" id="v-issue" aria-label="Issue detail">
+  <div>
+    <p class="note"><a href="#project">← Homekaara</a></p>
+    <h1>TypeError: Cannot read properties of undefined (reading 'price')</h1>
+    <div class="row" style="margin-top:8px"><span class="pill bad">New</span><span class="chip src-log">PM2 log · interio-api</span><span class="note num">47 times · first seen today 10:42 · last seen 6 min ago · started after deploy a41c9e2</span></div>
+  </div>
+  <div class="grid2">
+    <div style="display:grid; gap:20px; align-content:start">
+      <div class="panel">
+        <h2 style="margin-bottom:10px">Stack trace and log lines</h2>
+<pre class="code"><span class="dim">2026-11-17 10:42:08  interio-api  error</span>
+<span class="err">TypeError: Cannot read properties of undefined (reading 'price')</span>
+    at <span class="hl">QuotationService.lineTotal</span> (src/quotation/quotation.service.ts:88:31)
+    at Array.map (&lt;anonymous&gt;)
+    at QuotationService.build (src/quotation/quotation.service.ts:61:22)
+    at QuotationController.create (src/quotation/quotation.controller.ts:27:18)
+<span class="dim">-- request: POST /api/quotations  dealer=D-1043  items=4</span></pre>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Lines before this error</h2><button class="btn" type="button" data-go="logs">Open logs at this time</button></div>
+        <p class="note" style="margin-top:0">The last lines of <span class="mono">interio-api</span> output, sent by the agent together with the error. Secrets are masked on the client server.</p>
+<pre class="code"><span class="dim">10:42:05</span>  info  POST /api/quotations dealer=D-1043 req=7f2c
+<span class="dim">10:42:05</span>  info  auth ok user=dealer:D-1043 token=<span class="hl">[masked]</span>
+<span class="dim">10:42:06</span>  info  loading 4 items for quotation draft q_88121
+<span class="dim">10:42:06</span>  debug item 1 variant=BL-ROLL-120 qty=2
+<span class="dim">10:42:06</span>  debug item 2 variant=BL-ROLL-90 qty=1
+<span class="dim">10:42:07</span>  debug item 3 custom size 137x212cm variant=<span class="hl">null</span>
+<span class="dim">10:42:07</span>  debug item 4 variant=CU-SHEER-WH qty=3
+<span class="err">10:42:08  error TypeError: Cannot read properties of undefined (reading 'price')</span></pre>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>AI: likely cause</h2><button class="btn" type="button" id="ai-btn">Ask AI to analyse</button></div>
+        <p class="note" id="ai-hint">On demand only. It reads these log lines plus the repo, and costs one Claude call.</p>
+        <div class="ai-box" id="ai-box">
+          <p style="margin-top:0"><b>Likely cause (medium confidence):</b> commit <code>a41c9e2</code> lets dealers add custom-size blinds. Those items have no <code>variant</code>, so <code>item.variant.price</code> in <code>lineTotal()</code> is undefined.</p>
+          <p><b>Suggested fix:</b> fall back to <code>item.customPrice</code> when <code>variant</code> is missing, and validate it in the DTO.</p>
+          <p style="margin-bottom:0"><b>Check by hand:</b> create a quotation with one custom-size blind for dealer D-1043.</p>
+        </div>
+      </div>
+    </div>
+    <div style="display:grid; gap:20px; align-content:start">
+      <div class="panel">
+        <h2 style="margin-bottom:12px">Actions</h2>
+        <div style="display:grid; gap:10px">
+          <button class="btn primary" type="button" id="gh-btn">Create GitHub issue</button>
+          <label for="status-sel">Status
+            <select id="status-sel"><option>New</option><option>Working</option><option>Fixed</option><option>Snoozed 7 days</option><option>Ignore</option></select>
+          </label>
+          <p class="note" id="gh-note" style="margin:0">Pushes this issue, the stack trace and the AI notes to <span class="mono">interio-app</span> on GitHub.</p>
+        </div>
+      </div>
+      <div class="panel">
+        <h2 style="margin-bottom:12px">Timeline</h2>
+        <ul class="timeline">
+          <li><time>Nov 15 18:10</time><span>Deploy <code>a41c9e2</code> to hk-prod-1</span></li>
+          <li><time>Today 10:42</time><span>First error seen. Email sent to you</span></li>
+          <li><time>Today 11:05</time><span>Count passed 20. No new email: repeats only update the count</span></li>
+          <li><time>Today 11:43</time><span>47 so far, 9 dealers affected</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- LOGS -->
+<section class="view" id="v-logs" aria-label="Logs">
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1>Logs · Homekaara</h1>
+      <p class="lede">Read live from the client's server through the agent. Nothing shown here is saved in Code Vaidya; each session is only recorded in the audit log.</p>
+    </div>
+    <div style="display:grid; gap:6px; justify-items:end">
+      <span class="pill ok">Agent connected · hk-prod-1</span>
+      <span class="note">Heartbeat 12 s ago · pm2-logrotate installed · log folder 184 MB</span>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><h2>Live tail</h2><span class="note num" id="tail-meta">Session ends in 15:00 · 0 / 5,000 lines</span></div>
+    <div class="row" style="margin-bottom:12px">
+      <label for="tail-proc" class="inline">Process
+        <select id="tail-proc"><option>interio-api</option><option>interio-worker</option></select>
+      </label>
+      <label for="tail-stream" class="inline">Show
+        <select id="tail-stream"><option value="all">Output and errors</option><option value="err">Errors only</option></select>
+      </label>
+      <label for="tail-filter" class="inline">Filter
+        <input type="text" id="tail-filter" placeholder="e.g. D-1043">
+      </label>
+      <button class="btn primary" type="button" id="tail-toggle" style="align-self:end">Pause</button>
+    </div>
+    <pre class="code tail" id="tail-out" aria-live="off"></pre>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><h2>Search recent logs</h2><span class="note">Searched on the client server · max 24 h · up to 500 lines</span></div>
+    <form class="row" id="search-form" style="margin-bottom:12px">
+      <label for="search-q" class="inline">Text or regex<input type="text" id="search-q" value="q_88121"></label>
+      <label for="search-range" class="inline">Range
+        <select id="search-range"><option>Around 10:42 (±2 min)</option><option>Last 1 hour</option><option>Last 24 hours</option></select>
+      </label>
+      <button class="btn primary" type="submit" style="align-self:end">Search</button>
+    </form>
+    <div id="search-out" class="note">Run a search to see matching lines with 3 lines of context each.</div>
+  </div>
+</section>
+
+<!-- 04 CLIENT REPORT -->
+<section class="view" id="v-client-report" aria-label="Client report page">
+  <div>
+    <h1>What your client sees</h1>
+    <p class="lede">Two ways for a client to report, and both land in your issue inbox and your email. <b>A: a button inside their own app</b>, added by the browser snippet, which can record the screen. <b>B: a private report link</b> for sites without the snippet. No login either way.</p>
+  </div>
+  <div class="opt-grid">
+    <div class="panel">
+      <h2 style="margin-bottom:6px">A · Button inside their app</h2>
+      <p class="note" style="margin-top:0">One click from the page where the problem is. The page URL, browser and console errors are attached automatically.</p>
+      <div class="screen"><div class="screen-bar"><i></i><i></i><i></i><span style="margin-left:6px">admin.homekaara.in/quotations</span></div><div id="widget-demo"></div></div>
+    </div>
+    <div class="panel">
+      <h2 style="margin-bottom:10px">What "recording" means here</h2>
+      <table><tbody>
+        <tr><td><b>Page replay, last 60 s</b><span class="sub">Rebuilds clicks and scrolls from the page itself. Works on phones. No permission prompt. Typed text is hidden.</span></td><td><span class="pill ok">On by default</span></td></tr>
+        <tr><td><b>Real screen recording</b><span class="sub">The browser asks the user to share the screen first. Computers only: phone browsers don't allow it.</span></td><td><span class="pill plain">User ticks it</span></td></tr>
+        <tr><td><b>Screenshot with drawing and blur</b><span class="sub">The user can hide prices or customer details before sending.</span></td><td><span class="pill ok">On by default</span></td></tr>
+      </tbody></table>
+    </div>
+  </div>
+  <h2>B · Report link (no snippet needed)</h2>
+  <div class="urlbar">https://codevaidya.riroteglobal.com/r/hk-7f3a</div>
+  <div class="client-frame">
+    <div class="client-head"><div><h2>Report a problem</h2><span class="note">Homekaara · supported by Rirote Global</span></div><span class="pill ok">All systems up</span></div>
+    <form class="client-body" id="client-form">
+      <label for="cr-name">Your name<input type="text" id="cr-name" value="Neha (Homekaara ops)"></label>
+      <label for="cr-what">What went wrong?<textarea id="cr-what">Dealer D-1043 clicks "Download quotation" and nothing happens. Tried Chrome and phone.</textarea></label>
+      <label for="cr-where">Where did it happen?<input type="text" id="cr-where" value="admin.homekaara.in/quotations"></label>
+      <div class="drop">Add screenshots or a screen recording
+        <input type="file" id="cr-files" multiple accept="image/*,video/*" aria-label="Screenshots or video">
+        <div id="cr-filelist" class="note"></div>
+      </div>
+      <label for="cr-urg">How urgent?
+        <select id="cr-urg"><option>Blocking our work</option><option selected>Annoying, but we can work</option><option>Small thing</option></select>
+      </label>
+      <button class="btn primary" type="submit">Send to Rirote Global</button>
+    </form>
+    <div class="thanks" id="client-thanks">
+      <h2>Thanks, we've got it</h2>
+      <p class="note">Rishabh has been emailed and will reply soon. Reference <span class="mono">HK-0112</span></p>
+      <button class="btn" type="button" id="cr-again">Send another</button>
+    </div>
+  </div>
+</section>
+
+<!-- 05 EMAIL -->
+<section class="view" id="v-email" aria-label="Email alert">
+  <div>
+    <h1>The email you get</h1>
+    <p class="lede">Alerts go to you only, sent through Resend from <span class="mono">alerts@riroteglobal.com</span>. Each email is short and links back to the issue.</p>
+  </div>
+  <div class="grid2">
+    <div class="mail">
+      <div class="mail-meta">
+        <b>[Code Vaidya] Homekaara: new error in interio-api</b>
+        <span class="note">From: Code Vaidya &lt;alerts@riroteglobal.com&gt; · To: you · 10:43</span>
+      </div>
+      <div class="mail-body">
+        <div><span class="pill bad">New issue</span></div>
+        <p style="margin:0"><b>TypeError: Cannot read properties of undefined (reading 'price')</b><br>
+        <span class="mono">src/quotation/quotation.service.ts:88</span></p>
+        <dl class="kv">
+          <dt>App</dt><dd>Homekaara · interio-api (PM2)</dd>
+          <dt>First seen</dt><dd>Today 10:42</dd>
+          <dt>Started after</dt><dd>deploy a41c9e2 (Nov 15)</dd>
+          <dt>Repo</dt><dd>rishabhsisodiya/interio-app</dd>
+        </dl>
+        <p class="note" style="margin:0">Repeats won't email you again. You'll hear about it again only if it spikes 10× or comes back after being fixed.</p>
+        <div><a class="mail-cta" href="#issue">Open in Code Vaidya</a></div>
+      </div>
+    </div>
+    <div style="display:grid; gap:20px; align-content:start">
+      <div class="panel">
+        <h2 style="margin-bottom:10px">When you get an email</h2>
+        <table class="rules">
+          <tbody>
+            <tr><td>New error group<span class="sub">first time this error is seen</span></td><td><span class="pill ok">Once</span></td></tr>
+            <tr><td>Each repeat of a known error</td><td><span class="pill plain">Never</span></td></tr>
+            <tr><td>Spike: 10× normal and 50+ in an hour</td><td><span class="pill ok">Max 1 per 6 h</span></td></tr>
+            <tr><td>Fixed error came back</td><td><span class="pill ok">Once, reopens</span></td></tr>
+            <tr><td>Still unopened after 24 h</td><td><span class="pill plain">Top of digest</span></td></tr>
+            <tr><td>Site down (2 failed checks)</td><td><span class="pill ok">Once</span></td></tr>
+            <tr><td>Still down after 1 h</td><td><span class="pill ok">1 reminder</span></td></tr>
+            <tr><td>Site back up<span class="sub">with downtime duration</span></td><td><span class="pill ok">Once</span></td></tr>
+            <tr><td>Flapping up/down<span class="sub">merged into one incident</span></td><td><span class="pill ok">Once</span></td></tr>
+            <tr><td>PM2 crash loop</td><td><span class="pill ok">Once</span></td></tr>
+            <tr><td>Client sent a report</td><td><span class="pill ok">Each, max 5/h</span></td></tr>
+            <tr><td>SSL or domain expiring<span class="sub">14 days: digest · 3 days: email</span></td><td><span class="pill plain">Digest</span></td></tr>
+            <tr><td>Everything else</td><td><span class="pill plain">Digest, 9:00</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="panel">
+        <h2 style="margin-bottom:10px">Resend free plan</h2>
+        <p class="note" style="margin-top:0">100 emails a day and 3,000 a month. Code Vaidya counts its own sends and switches to digest-only near the cap.</p>
+        <div class="row" style="justify-content:space-between"><span>Today</span><span class="num">7 / 100</span></div>
+        <div class="meter" role="img" aria-label="7 of 100 daily emails used"><i style="width:7%"></i></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 06 SETUP -->
+<section class="view" id="v-setup" aria-label="Setup walkthrough">
+  <div>
+    <h1>How a new client app gets set up</h1>
+    <p class="lede">About 10 minutes per app. The tags show who does each step: you, on the client's server, or the client. It plays like a short video; pause or click any step.</p>
+  </div>
+  <div class="player">
+    <ol class="steps" id="steps"></ol>
+    <div class="stage">
+      <div class="stage-top">
+        <span id="who" class="who-tag who-you">You</span>
+        <div class="row">
+          <button class="btn" type="button" id="prev" aria-label="Previous step">‹ Back</button>
+          <button class="btn primary" type="button" id="play">Pause</button>
+          <button class="btn" type="button" id="next" aria-label="Next step">Next ›</button>
+        </div>
+      </div>
+      <div class="progress"><i id="bar"></i></div>
+      <div>
+        <h2 id="st-title"></h2>
+        <p class="lede" id="st-text"></p>
+      </div>
+      <div class="screen">
+        <div class="screen-bar"><i></i><i></i><i></i><span id="st-where" style="margin-left:6px"></span></div>
+        <div id="st-visual"></div>
+      </div>
+      <p class="note" id="st-time"></p>
+    </div>
+  </div>
+</section>
+
+<!-- 07 LOGO -->
+<section class="view" id="v-logo" aria-label="Logo">
+  <div>
+    <h1>Code Vaidya logo</h1>
+    <p class="lede">The code brackets &lt; &gt; hold a heartbeat line where the slash would be: code, checked by a healer. It stays readable at favicon size, and the turmeric colour ties it to Ayurveda without leaning on a stock symbol.</p>
+  </div>
+  <div class="logo-grid">
+    <div class="logo-card">
+      <div class="lockup"><svg viewBox="0 0 32 32" style="--logo-bg:var(--accent); --logo-ink:#fff" aria-hidden="true"><use href="#cv-mark"/></svg><span class="wordmark"><span class="wm-code">code</span><span class="wm-name">Vaidya</span></span></div>
+      <span class="cap">Primary lockup</span>
+    </div>
+    <div class="logo-card on-dark">
+      <div class="lockup"><svg viewBox="0 0 32 32" style="--logo-bg:#e8873f; --logo-ink:#12161b" aria-hidden="true"><use href="#cv-mark"/></svg><span class="wordmark"><span class="wm-code" style="color:#e8873f">code</span><span class="wm-name">Vaidya</span></span></div>
+      <span class="cap">On dark</span>
+    </div>
+    <div class="logo-card on-accent">
+      <div class="lockup"><svg viewBox="0 0 32 32" style="--logo-bg:#fff; --logo-ink:#c8641a" aria-hidden="true"><use href="#cv-mark"/></svg><span class="wordmark"><span class="wm-code" style="color:#fff">code</span><span class="wm-name">Vaidya</span></span></div>
+      <span class="cap">On turmeric</span>
+    </div>
+    <div class="logo-card">
+      <div class="sizes">
+        <div><svg width="16" height="16" viewBox="0 0 32 32" style="--logo-bg:var(--accent); --logo-ink:#fff"><use href="#cv-mark"/></svg>16</div>
+        <div><svg width="24" height="24" viewBox="0 0 32 32" style="--logo-bg:var(--accent); --logo-ink:#fff"><use href="#cv-mark"/></svg>24</div>
+        <div><svg width="32" height="32" viewBox="0 0 32 32" style="--logo-bg:var(--accent); --logo-ink:#fff"><use href="#cv-mark"/></svg>32</div>
+        <div><svg width="64" height="64" viewBox="0 0 32 32" style="--logo-bg:var(--accent); --logo-ink:#fff"><use href="#cv-mark"/></svg>64</div>
+      </div>
+      <span class="cap">App icon and favicon sizes (px)</span>
+    </div>
+    <div class="logo-card">
+      <div class="lockup"><svg viewBox="0 0 32 32" style="--logo-bg:var(--ink); --logo-ink:var(--surface)" aria-hidden="true"><use href="#cv-mark"/></svg><span class="wordmark"><span class="wm-code" style="color:var(--ink)">code</span><span class="wm-name">Vaidya</span></span></div>
+      <span class="cap">One colour, for print and email footers</span>
+    </div>
+    <div class="logo-card">
+      <div class="app-btn" style="display:inline-flex; gap:8px; align-items:center; background:var(--accent); color:#fff; border-radius:20px; padding:8px 14px"><svg width="16" height="16" viewBox="0 0 32 32" style="--logo-bg:#fff; --logo-ink:#c8641a"><use href="#cv-mark"/></svg>Report a problem</div>
+      <span class="cap">In the client's app: the report button</span>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<script>
+(function(){
+  // ---------- routing ----------
+  var views=["overview","project","issue","logs","client-report","email","setup","logo"];
+  function show(){
+    var h=(location.hash||"").replace("#","");
+    if(views.indexOf(h)<0) h="overview";
+    views.forEach(function(v){ document.getElementById("v-"+v).classList.toggle("active", v===h); });
+    document.querySelectorAll("nav.tabs a").forEach(function(a){
+      if(a.getAttribute("href")==="#"+h) a.setAttribute("aria-current","page"); else a.removeAttribute("aria-current");
+    });
+    if(h==="setup") startPlayer(); else stopPlayer();
+    if(h==="logs") startTail(); else stopTail();
+    window.scrollTo(0,0);
+  }
+  window.addEventListener("hashchange", show);
+  document.addEventListener("click", function(e){
+    var t=e.target.closest("[data-go]"); if(t){ location.hash=t.getAttribute("data-go"); }
+  });
+
+  // ---------- overview rows ----------
+  var projects=[
+    {n:"Homekaara · Interio app", c:"Homekaara", s:["warn","Degraded"], up:[100,100,99.8,100,99.1,98.7,97.9], iss:3, ssl:"61 d", repo:"interio-app", go:"project"},
+    {n:"NimNim laundry site", c:"NimNim", s:["bad","Down 4 min"], up:[100,100,100,100,100,99.9,93.2], iss:1, ssl:"23 d", repo:"nimnim-web"},
+    {n:"Angaraa website", c:"Yuvraj Industries", s:["ok","Up"], up:[100,100,100,100,100,100,100], iss:0, ssl:"88 d", repo:"angaraa-site"},
+    {n:"Guldaar café site", c:"Guldaar", s:["ok","Up"], up:[100,100,100,99.6,100,100,100], iss:0, ssl:"9 d", sslWarn:true, repo:"guldaar-web"},
+    {n:"riroteglobal.com", c:"Rirote Global", s:["ok","Up"], up:[100,100,100,100,100,100,100], iss:0, ssl:"140 d", repo:"rirote-site"},
+    {n:"ERPTick (staging)", c:"Internal", s:["ok","Up"], up:[99.5,100,100,100,98.9,100,100], iss:1, ssl:"75 d", repo:"erptick"}
+  ];
+  function spark(vals, bad){
+    var w=110,h=26,min=90,max=100, pts=vals.map(function(v,i){ var x=i*(w/(vals.length-1)); var y=h-((Math.max(v,min)-min)/(max-min))*(h-4)-2; return [x,y]; });
+    var d=pts.map(function(p,i){return (i?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1);}).join(" ");
+    var last=pts[pts.length-1], col=bad?"var(--bad)":"var(--ok)";
+    return '<svg class="spark" width="'+w+'" height="'+h+'" viewBox="-2 0 '+(w+4)+' '+h+'" aria-hidden="true"><path d="'+d+' L'+w+' '+h+' L0 '+h+' Z" fill="'+col+'" opacity=".12"/><path d="'+d+'" fill="none" stroke="'+col+'" stroke-width="1.6"/><circle cx="'+last[0]+'" cy="'+last[1]+'" r="2.6" fill="'+col+'"/></svg>';
+  }
+  document.getElementById("proj-rows").innerHTML=projects.map(function(p){
+    var avg=(p.up.reduce(function(a,b){return a+b;},0)/p.up.length).toFixed(2);
+    return '<tr class="click" data-go="'+(p.go||"project")+'"><td><b>'+p.n+'</b><span class="sub">'+p.c+'</span></td>'+
+      '<td><span class="pill '+p.s[0]+'">'+p.s[1]+'</span></td>'+
+      '<td><div class="row" style="gap:8px">'+spark(p.up, p.s[0]!=="ok")+'<span class="num note">'+avg+'%</span></div></td>'+
+      '<td class="num">'+(p.iss?'<b>'+p.iss+'</b>':'<span class="note">0</span>')+'</td>'+
+      '<td>'+(p.sslWarn?'<span class="pill warn">SSL in '+p.ssl+'</span>':'<span class="note">SSL '+p.ssl+'</span>')+'</td>'+
+      '<td class="mono">'+p.repo+'</td></tr>';
+  }).join("");
+
+  // ---------- issue actions ----------
+  document.getElementById("ai-btn").addEventListener("click", function(){
+    var b=this; b.disabled=true; b.textContent="Analysing…";
+    setTimeout(function(){ document.getElementById("ai-box").classList.add("show"); document.getElementById("ai-hint").textContent="Analysed in 38 s · 1 Claude call (sample)"; b.textContent="Analysed"; }, 1200);
+  });
+  document.getElementById("gh-btn").addEventListener("click", function(){
+    this.textContent="GitHub issue #214 created"; this.disabled=true;
+    document.getElementById("gh-note").textContent="Opened rishabhsisodiya/interio-app#214 with labels code-vaidya and bug (sample).";
+  });
+
+  // ---------- client form ----------
+  document.getElementById("cr-files").addEventListener("change", function(){
+    var names=[].map.call(this.files, function(f){return f.name;});
+    document.getElementById("cr-filelist").textContent=names.length?("Attached: "+names.join(", ")):"";
+  });
+  document.getElementById("client-form").addEventListener("submit", function(e){
+    e.preventDefault(); this.style.display="none"; document.getElementById("client-thanks").style.display="block";
+  });
+  document.getElementById("cr-again").addEventListener("click", function(){
+    document.getElementById("client-thanks").style.display="none"; document.getElementById("client-form").style.display="grid";
+  });
+
+  // ---------- setup player ----------
+  var reduce=window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var steps=[
+    {who:"you", whoL:"You", where:"codevaidya.riroteglobal.com/projects/new", title:"Add the project in Code Vaidya",
+     text:"Enter the client's name, pick the GitHub repo and paste the live URLs. Code Vaidya gives you two keys: one for the server agent, one for the optional browser snippet.",
+     time:"About 2 minutes, in your dashboard.",
+     form:[["Client","Homekaara"],["App name","Interio app"],["GitHub repo","rishabhsisodiya/interio-app"],["URLs to check","homekaara.in, admin.homekaara.in, api.homekaara.in/health"],["Agent key","vk_live_7f3a…  (copy)"]]},
+    {who:"you", whoL:"You · automatic", where:"codevaidya.riroteglobal.com/projects/homekaara", title:"URL checks start on their own",
+     text:"Code Vaidya's own server pings each URL every 2 minutes. It checks the status code, response time and an expected word, plus SSL and domain expiry. Nothing is installed on the client's side.",
+     time:"Starts instantly. This step alone already catches \"site is down\".",
+     checks:true},
+    {who:"server", whoL:"Client's server · SSH by you", where:"ssh deploy@hk-prod-1", title:"Install the agent next to PM2",
+     text:"SSH into the server where the app runs on PM2. One command installs a small agent that reads PM2 error logs and crash events, groups repeats, and sends only new or changed errors.",
+     time:"About 3 minutes. It runs as just another PM2 process.",
+     term:[
+      ["p","$ ","npm i -g codevaidya-agent"],["d","","added 1 package in 4s"],
+      ["p","$ ","codevaidya-agent init --key vk_live_7f3a…"],["g","","✓ Key accepted: Homekaara · Interio app"],["g","","✓ Found PM2 processes: interio-api, interio-worker"],
+      ["p","$ ","pm2 start codevaidya-agent --name codevaidya"],["g","","✓ codevaidya online. Watching 2 processes"]
+     ]},
+    {who:"server", whoL:"App code · optional", where:"interio-app / app/layout.tsx", title:"Optional: add the browser snippet",
+     text:"Add one script tag to the app's layout and deploy. It catches front-end errors (things that break in the user's browser) and adds the \"Report a problem\" button with screen recording to the app. Skip it for simple websites.",
+     time:"About 2 minutes plus a normal deploy.",
+     term:[
+      ["d","","// app/layout.tsx  (inside <head>)"],
+      ["g","","<script src=\"https://codevaidya.riroteglobal.com/v.js\""],
+      ["g","","        data-key=\"pk_live_hk_19c2\" defer><\/script>"],
+      ["d","",""],["p","$ ","git commit -am \"add code vaidya\" && git push"]
+     ]},
+    {who:"client", whoL:"Client", where:"admin.homekaara.in/quotations", title:"Client reports: in-app button or link",
+     text:"With the snippet from step 4, a \"Report a problem\" button appears inside the client's own app. One click captures the last 60 seconds of the page (a replay, no permission needed), a screenshot, console errors and the URL. On a computer they can also tick \"Record my screen\". For sites without the snippet, send the report link instead.",
+     time:"No extra setup if step 4 is done. Otherwise 1 minute to send the link.",
+     widget:true},
+    {who:"you", whoL:"You · from now on", where:"Gmail inbox", title:"Something breaks: you hear first",
+     text:"An error, an outage or a client report becomes one issue, and you get one email within a minute. Repeats only add to the count, so your inbox stays quiet.",
+     time:"Done. Total setup: about 10 minutes per app.",
+     inbox:true}
+  ];
+  var cur=0, playing=true, timer=null, typeTimer=null, t0=0, DUR=7000, raf=null;
+  var stepsEl=document.getElementById("steps");
+  stepsEl.innerHTML=steps.map(function(s,i){
+    return '<li><button type="button" data-i="'+i+'"><span class="n">'+(i+1)+'</span><span>'+s.title+'<span class="who">'+s.whoL+'</span></span></button></li>';
+  }).join("");
+  stepsEl.addEventListener("click", function(e){ var b=e.target.closest("button[data-i]"); if(b){ go(+b.getAttribute("data-i")); } });
+  document.getElementById("prev").addEventListener("click", function(){ go((cur-1+steps.length)%steps.length); });
+  document.getElementById("next").addEventListener("click", function(){ go((cur+1)%steps.length); });
+  document.getElementById("play").addEventListener("click", function(){ playing=!playing; this.textContent=playing?"Pause":"Play"; if(playing){ t0=performance.now()-(parseFloat(document.getElementById("bar").style.width)||0)/100*DUR; tick(); } });
+
+  function esc(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+  function render(){
+    var s=steps[cur];
+    stepsEl.querySelectorAll("button").forEach(function(b,i){ if(i===cur) b.setAttribute("aria-current","step"); else b.removeAttribute("aria-current"); });
+    var who=document.getElementById("who"); who.textContent=s.whoL; who.className="who-tag who-"+s.who;
+    document.getElementById("st-title").textContent=(cur+1)+". "+s.title;
+    document.getElementById("st-text").textContent=s.text;
+    document.getElementById("st-where").textContent=s.where;
+    document.getElementById("st-time").textContent=s.time;
+    var v=document.getElementById("st-visual"); clearInterval(typeTimer);
+    if(s.term){
+      v.innerHTML='<pre class="term" id="term"></pre>';
+      typeLines(s.term);
+    } else if(s.form){
+      v.innerHTML='<div class="screen-body"><div class="mini-form">'+s.form.map(function(f,i){return '<div class="mini-field fadein" style="animation-delay:'+(i*0.45)+'s"><span>'+f[0]+'</span><div>'+esc(f[1])+'</div></div>';}).join("")+'</div></div>';
+    } else if(s.checks){
+      var rows=[["homekaara.in","ok","Up · 410 ms"],["admin.homekaara.in","warn","Slow · 9.4 s"],["api.homekaara.in/health","ok","Up · 120 ms, found \"ok\""],["SSL certificate","ok","61 days left"],["Domain","ok","212 days left"]];
+      v.innerHTML='<div class="screen-body"><table><tbody>'+rows.map(function(r,i){return '<tr class="fadein" style="animation-delay:'+(i*0.5)+'s"><td class="mono">'+r[0]+'</td><td><span class="pill '+r[1]+'">'+r[2]+'</span></td></tr>';}).join("")+'</tbody></table></div>';
+    } else if(s.widget){
+      v.innerHTML=widgetMock(true);
+    } else if(s.msg){
+      v.innerHTML='<div class="screen-body" style="display:grid; gap:10px; max-width:460px">'+
+        '<div class="fadein panel" style="padding:12px; justify-self:end; background:var(--ok-soft); border-color:transparent">Hi Neha, if anything on the Homekaara site or admin breaks, report it here with a screenshot or video:<br><span class="mono">codevaidya.riroteglobal.com/r/hk-7f3a</span><br>I get it instantly. — Rishabh</div>'+
+        '<div class="fadein panel" style="padding:12px; justify-self:start; animation-delay:1.2s">Perfect, pinned it 👍</div>'+
+        '<div class="fadein note" style="animation-delay:2.2s">Later they open the link and see the form from screen 04.</div></div>';
+    } else if(s.inbox){
+      var mails=[["bad","[Code Vaidya] Homekaara: new error in interio-api","10:43"],["bad","[Code Vaidya] NimNim: nimnim.in is DOWN","11:39"],["ok","[Code Vaidya] NimNim: nimnim.in is back up (down 6 min)","11:45"],["warn","[Code Vaidya] Homekaara: client report \"Quotation PDF not downloading\"","12:02"]];
+      v.innerHTML='<div class="screen-body"><table><tbody>'+mails.map(function(m,i){return '<tr class="fadein" style="animation-delay:'+(i*0.9)+'s"><td><span class="pill '+m[0]+'" aria-hidden="true"></span></td><td><b>'+esc(m[1])+'</b></td><td class="note num">'+m[2]+'</td></tr>';}).join("")+'</tbody></table><p class="note fadein" style="animation-delay:4s">47 repeats of the first error sent no extra email.</p></div>';
+    }
+    if(reduce){ v.querySelectorAll(".fadein").forEach(function(n){n.style.animation="none";}); }
+  }
+  function widgetMock(anim){
+    var a=function(d){return anim?' fadein" style="animation-delay:'+d+'s':'';};
+    return '<div class="app-mock">'+
+      '<div class="app-mock-page"><b>Quotations</b><div class="app-line"></div><div class="app-line short"></div><div class="app-line"></div><div class="app-btn">Download quotation</div></div>'+
+      '<div class="wpanel'+a(0.8)+'">'+
+        '<b>Report a problem</b>'+
+        '<div class="wshot">Screenshot · draw or blur to hide details</div>'+
+        '<div class="wtext">PDF does not download for dealer D-1043</div>'+
+        '<label class="wopt"><input type="checkbox" checked disabled> Include the last 60 s of this page (replay)</label>'+
+        '<label class="wopt"><input type="checkbox" disabled> Record my screen <span class="note">(computer only, browser asks first)</span></label>'+
+        '<label class="wopt"><input type="checkbox" checked disabled> Include console errors</label>'+
+        '<div class="app-btn wsend">Send</div>'+
+      '</div>'+
+      '<div class="fab'+a(0.2)+'">Report a problem</div>'+
+    '</div>';
+  }
+  document.getElementById("widget-demo").innerHTML=widgetMock(false);
+  function typeLines(lines){
+    var el=document.getElementById("term");
+    var html=lines.map(function(l){ return {cls:l[0], pre:l[1], txt:l[2]}; });
+    if(reduce){ el.innerHTML=html.map(function(l){return (l.pre?'<span class="p">'+l.pre+'</span>':'')+'<span class="'+(l.pre?'':l.cls)+'">'+esc(l.txt)+'</span>';}).join("\n"); return; }
+    var li=0, ci=0, done="";
+    typeTimer=setInterval(function(){
+      if(li>=html.length){ el.innerHTML=done+'<span class="caret"></span>'; clearInterval(typeTimer); return; }
+      var l=html[li];
+      if(!l.pre){ done+='<span class="'+l.cls+'">'+esc(l.txt)+'</span>\n'; li++; ci=0; el.innerHTML=done+'<span class="caret"></span>'; return; }
+      ci+=2;
+      var part='<span class="p">'+l.pre+'</span>'+esc(l.txt.slice(0,ci));
+      if(ci>=l.txt.length){ done+=part+"\n"; li++; ci=0; el.innerHTML=done+'<span class="caret"></span>'; }
+      else el.innerHTML=done+part+'<span class="caret"></span>';
+    }, 45);
+  }
+  function go(i){ cur=i; t0=performance.now(); document.getElementById("bar").style.width="0%"; render(); }
+  function tick(){
+    cancelAnimationFrame(raf);
+    if(!playing || !document.getElementById("v-setup").classList.contains("active")) return;
+    var p=(performance.now()-t0)/DUR;
+    if(p>=1){ go((cur+1)%steps.length); p=0; }
+    document.getElementById("bar").style.width=(p*100)+"%";
+    raf=requestAnimationFrame(tick);
+  }
+  function startPlayer(){ go(cur); if(playing) tick(); }
+  function stopPlayer(){ cancelAnimationFrame(raf); clearInterval(typeTimer); }
+  // ---------- logs ----------
+  var tailOn=true, tailTimer=null, tailCount=0, tailStart=0;
+  var apiLines=[
+    ["info","GET /api/products?cat=blinds 200 84ms"],["info","POST /api/quotations dealer=D-2210 req=91ab"],
+    ["info","quotation q_88140 created total=18450"],["debug","cache hit products:blinds"],
+    ["info","GET /api/dealers/D-1043 200 41ms"],["warn","slow query quotations.list 1840ms"],
+    ["info","POST /api/quotations dealer=D-1043 req=7f31"],["err","TypeError: Cannot read properties of undefined (reading 'price')"],
+    ["info","GET /health 200 3ms"],["info","PDF render q_88140 done 612ms"]];
+  var workerLines=[["info","job pdf:render q_88140 started"],["info","job pdf:render q_88140 done"],["info","job email:quotation sent to [masked]"],["warn","retry job sync:shopify attempt 2"],["info","job sync:shopify done 37 products"]];
+  function pad(n){return (n<10?"0":"")+n;}
+  function tailLine(){
+    var out=document.getElementById("tail-out"); if(!out) return;
+    var proc=document.getElementById("tail-proc").value, mode=document.getElementById("tail-stream").value, f=document.getElementById("tail-filter").value.toLowerCase();
+    var pool=proc==="interio-api"?apiLines:workerLines, l=pool[Math.floor(Math.random()*pool.length)];
+    if(mode==="err" && l[0]!=="err" && l[0]!=="warn") return;
+    if(f && l[1].toLowerCase().indexOf(f)<0) return;
+    var d=new Date(), ts=pad(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds());
+    var cls=l[0]==="err"?"err":(l[0]==="warn"?"hl":(l[0]==="info"?"info":"dim"));
+    out.insertAdjacentHTML("beforeend",'<span class="dim">'+ts+'</span>  <span class="'+cls+'">'+l[0].padEnd(5)+" "+esc(l[1])+"</span>\n");
+    tailCount++;
+    if(out.childNodes.length>400){ out.removeChild(out.firstChild); out.removeChild(out.firstChild); out.removeChild(out.firstChild); out.removeChild(out.firstChild); }
+    out.scrollTop=out.scrollHeight;
+    var left=Math.max(0,900-Math.floor((Date.now()-tailStart)/1000));
+    document.getElementById("tail-meta").textContent="Session ends in "+Math.floor(left/60)+":"+pad(left%60)+" · "+tailCount.toLocaleString()+" / 5,000 lines";
+  }
+  function startTail(){ stopTail(); if(!tailStart) tailStart=Date.now(); if(tailOn) tailTimer=setInterval(tailLine, reduce?1500:550); }
+  function stopTail(){ clearInterval(tailTimer); }
+  document.getElementById("tail-toggle").addEventListener("click", function(){ tailOn=!tailOn; this.textContent=tailOn?"Pause":"Resume"; if(tailOn) startTail(); else stopTail(); });
+  document.getElementById("tail-proc").addEventListener("change", function(){ document.getElementById("tail-out").innerHTML=""; });
+  document.getElementById("search-form").addEventListener("submit", function(e){
+    e.preventDefault();
+    var q=document.getElementById("search-q").value.trim()||"q_88121";
+    var hits=[
+      ['out','10:42:06','info  loading 4 items for quotation draft '+q],
+      ['out','10:42:07','debug item 3 custom size 137x212cm variant=null'],
+      ['err','10:42:08','error TypeError reading \'price\' (quotation '+q+')'],
+      ['out','10:44:51','info  POST /api/quotations retry dealer=D-1043 draft '+q]];
+    document.getElementById("search-out").innerHTML='<p class="note" style="margin-top:0">4 matches in interio-api-out.log and interio-api-error.log · searched in 0.4 s (sample)</p><pre class="code">'+
+      hits.map(function(h){ var t=esc(h[2]).split(esc(q)).join('<span class="mark">'+esc(q)+'</span>'); return '<span class="dim">'+h[1]+' '+(h[0]==="err"?"err":"out")+'</span>  '+(h[0]==="err"?'<span class="err">'+t+'</span>':t); }).join("\n")+'</pre>';
+  });
+
+  render();
+  show();
+})();
+</script>
+</body>
+</html>

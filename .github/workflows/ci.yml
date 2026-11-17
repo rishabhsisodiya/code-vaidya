@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: cv
+          POSTGRES_PASSWORD: cv
+          POSTGRES_DB: code_vaidya
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cv -d code_vaidya"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+
+    env:
+      # Throwaway CI database; enables the tests that need a real Postgres.
+      DATABASE_URL: postgresql://cv:cv@localhost:5432/code_vaidya
+      CV_ENV_FILE: /dev/null
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint, typecheck, test
+        run: npm run check
+
+      - name: Build
+        run: npm run build
+
+      - name: Migrations apply to an empty database
+        run: npm run db:migrate:deploy
+
+      - name: Agent CLI runs
+        run: npx codevaidya-agent --version

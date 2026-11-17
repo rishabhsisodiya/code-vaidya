@@ -1,0 +1,21 @@
+{
+  "name": "@codevaidya/browser",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Code Vaidya browser snippet: error capture and the report button (from P8).",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@codevaidya/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit"
+  }
+}

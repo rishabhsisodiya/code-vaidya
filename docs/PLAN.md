@@ -1,0 +1,195 @@
+# Code Vaidya — v1 Plan
+
+Status: **approved for P0** · 2026-11-17 · source of truth for scope. If a decision changes, update this file in the same commit.
+UI reference: `docs/prototype.html` · Dedup rules: `docs/DEDUP.md`
+
+## 1. What v1 is
+One console where Rishabh (Rirote Global) sees every client app he built:
+- **Registry:** client, GitHub repo, live URLs, server and PM2 process names, last deploy
+- **App status:** URL checks, response time, expected keyword, SSL and domain expiry
+- **Issue inbox per project:** server errors (PM2), browser errors, downtime and client reports, grouped so that one root cause is one issue
+- **Logs (§9):** the log lines just before each error, a live tail of any PM2 process, and a search of the last 24 h. All of it is read from the client server on demand, never copied wholesale into Code Vaidya
+- **Client reports:** an in-app "Report a problem" button (page replay, screenshot, optional screen recording) or a private report link
+- **Email alerts to Rishabh only**, through Resend, following the alert policy in §7
+- **Logging checker:** scans each repo for missing or weak logging, scores it, and opens draft PRs that add only logging (§8)
+- **On demand:** push an issue to GitHub; "AI: likely cause" button
+
+## 2. Not in v1 (needs a new decision before building)
+Multi-tenant SaaS, billing, **AI bug-fix PRs** (logging PRs are in; see §8), **central log storage** (no shipping of all log lines; see §9), Redis, Telegram, WhatsApp and Slack, client-facing emails and weekly reports, systemd and other log sources, GitHub comment commands (`/fix` etc.), PM2 Plus.
+Every table keeps a `workspace_id` (one fixed workspace for now) so multi-tenant can be added later without a rewrite.
+
+## 3. Decisions
+| # | Topic | Decision |
+|---|---|---|
+| 1 | Users | Single user (Rishabh). Log in with GitHub OAuth, restricted to one allowed GitHub ID (`OWNER_GITHUB_ID`) |
+| 2 | Alerts | Email only, to Rishabh, through Resend from `alerts@riroteglobal.com`. **One email per problem, not per occurrence**: see §7 |
+| 3 | Email budget | Resend free plan: 100 a day, 3,000 a month, 1 verified domain. The app counts its own sends; at 80 a day it switches to digest-only, and at 95 it sends one "cap reached" email |
+| 4 | Recording | Default: rrweb page replay of the last 60 s (works on phones, no permission prompt, inputs masked). Optional: real screen recording through `getDisplayMedia`, which only works on computers and asks the user's permission first |
+| 5 | GitHub | A GitHub App on Rishabh's account. Permissions: issues (write), metadata (read), contents (write) and pull requests (write); the last two are needed for the logging PRs. Push an issue on a button click; when that GitHub issue is closed, mark the Code Vaidya issue fixed |
+| 6 | AI | Claude API, on demand only, with a monthly cap in config. Used for "likely cause" and for writing log lines in the logging PRs |
+| 7 | Stack | Node 22 LTS, TypeScript strict, npm workspaces monorepo, NestJS + Prisma + PostgreSQL 17, Next.js (App Router) dashboard, zod, Vitest |
+| 8 | Queue | **Postgres only (pg-boss)**, no Redis. Low volume (about 6–10 apps); one less service to run. Revisit if ingestion grows |
+| 9 | Files | Cloudflare R2 for replays, screenshots and videos (MinIO locally), uploaded directly from the browser through pre-signed URLs |
+| 10 | Name | **Code Vaidya**. Logo: `< >` with a heartbeat line where the slash would be, in turmeric (`docs/brand/`) |
+| 11 | Logging PRs | **Scan runs automatically; a PR opens only on click** (an auto-PR setting can come later). PRs are draft, one rule per PR, add logging only and never change control flow |
+| 12 | Logs | **Read on demand from the client server through the agent; not stored centrally.** The agent keeps one outbound WebSocket to Code Vaidya (no inbound ports) and accepts only three commands: `tail`, `search`, `stop` |
+| 13 | IDs and tables (P0) | **UUID v7** for every `id` (`@default(uuid(7)) @db.Uuid`): time-ordered, native Postgres type, no extra dependency. Every table has `workspace_id`, `created_at`, `updated_at` (append-only tables like `audit_log` skip `updated_at`), snake_case names through `@@map`/`@map`, timestamps as `timestamptz` in UTC |
+| 14 | Versions (P0) | NestJS 12 (ESM only, so every package is ESM), Prisma 7 with the `prisma-client` generator and the `@prisma/adapter-pg` driver adapter (Prisma 7 has no built-in engine), TypeScript 6.0 (typescript-eslint does not support 7 yet), Next.js 16, zod 4, Vitest 5, pg-boss 12. pg-boss queue names allow only letters, digits, `_ - . /`, so jobs are named like `system.heartbeat` |
+
+## 4. Infrastructure
+- **Hosting:** Rishabh's VPS. Postgres runs in Docker; the API, worker and web app run under PM2; Nginx terminates TLS (Let's Encrypt). The scan and PR jobs run in throwaway Docker containers from P5.
+- **Domain:** `codevaidya.riroteglobal.com` serves the dashboard, the `/v1` API, the agent WebSocket (`/agent`) and report links (`/r/<slug>`).
+- **Repo:** `rishabhsisodiya/code-vaidya`, private. Commits are authored as Rishabh Sisodiya.
+
+## 5. Architecture
+```
+Client server: codevaidya-agent (PM2 bus)
+   ├─ errors + 50 context lines ─► POST /v1/ingest/events ─┐
+   └─ outbound WebSocket ◄──── tail / search / stop ───────┼─ API ◄── Dashboard "Logs" tab (owner only)
+Client app: browser snippet (errors + report button) ─► POST /v1/ingest/* ─┤
+Report link page ────────────────────────────────────► POST /v1/ingest/* ─┤
+                                                                         ▼
+                                       Postgres (upsert error_group, count++) ─► alert policy (§7) → email (Resend)
+Checker job (every 2 min) ─► check_results ─► incidents ─► alert policy → email
+Daily 9:00 IST job ─► digest email
+Logging scan job (on push to main + weekly) ─► scan container ─► logging_findings + score
+"Create logging PR" click ─► PR container: clone → AI writes log lines → lint/typecheck/test → diff guard → draft PR
+Dashboard (Next.js) ─► API ─► "Push to GitHub" · "Ask AI" · "Create logging PR"
+GitHub webhooks (issue closed, push to main, PR merged) ─► API
+```
+Dedup happens twice: in the agent and browser snippet (same fingerprint, sent at most once per 30 s, with a counter), and on the server (unique `project_id` + `fingerprint`, count increment). The fingerprint, normalise and scrub logic lives in `packages/shared` and is used by both. Details: `docs/DEDUP.md`.
+
+## 6. Data model
+| Table | Key fields |
+|---|---|
+| `workspaces` | one row for now |
+| `projects` | name, client name, client contact, repo, branch, server label, PM2 process names, notes, `report_slug`, keys (hashed) |
+| `agents` | project, server label, agent version, PM2 processes seen, `connected` flag, last heartbeat, logrotate installed, log folder size |
+| `monitors` | project, URL, interval, expected status and keyword, slow threshold |
+| `check_results` | monitor, ok, status code, ms, error; kept 30 days, then rolled up into daily uptime |
+| `incidents` | monitor, kind (down, slow, flapping), started and ended, `last_alert_at`, `alert_count` |
+| `cert_domain_status` | project, SSL expiry, domain expiry, last checked, `last_alert_at` |
+| `error_groups` | project, fingerprint (unique per project), source (pm2/browser), title, count, first and last seen, status (new, seen, working, fixed, snoozed, ignored), `last_alert_at`, `alert_count`, hourly baseline, github issue number, deploy it started after |
+| `events` | group, a sample of raw payloads (first 5, then 1 in 100), `context_lines` (up to 50 scrubbed lines before the error) |
+| `log_sessions` | audit only: who, project, process, kind (tail/search), query, started and ended, lines sent. **No log content stored** |
+| `client_reports` | project, reporter name, text, page URL, urgency, browser info, linked group, status |
+| `attachments` | report, kind (replay, screenshot, video), R2 key, size, expires_at |
+| `ai_analyses` | group or report, result text, tokens, cost |
+| `logging_scans` | project, commit SHA, score 0–100, ran_at |
+| `logging_findings` | scan, rule (L1–L10), file, line, severity, snippet, `fixable`, linked PR number, status (open, PR open, fixed, ignored) |
+| `email_log` | type, subject, related group or incident, sent_at (for the daily cap and alert dedup) |
+| `audit_log` | who, action, target, at |
+| `app_meta` | key/value system facts per workspace, e.g. `worker.last_heartbeat` (P0) |
+
+**Retention:** keep the latest 5 attachments per open issue (hard cap 90 days); delete them 14 days after the issue is fixed; manual delete at any time. Sampled events and context lines follow the same rule. Group counters and history are kept.
+
+## 7. Alert policy: one email per problem, not per occurrence
+**Rule:** an email goes out when something *changes state*, never for each repeat. Each alert type is idempotent: before sending, the worker checks `last_alert_at` on the group or incident.
+
+Why: one error in a loop can fire 1,000 times an hour. That would use up the Resend free cap (100 a day) within minutes, block the next real alert, and train the owner to ignore alert emails.
+
+| Situation | Email? |
+|---|---|
+| **New error group** (first time this fingerprint is seen) | Yes, once |
+| Same error repeating | **No.** The count updates in the dashboard |
+| **Spike:** the last hour has ≥ 10× the group's hourly baseline **and** ≥ 50 events | Yes. At most one spike email per group per 6 h |
+| **Regression:** a group marked fixed occurs again | Yes, once, and the issue reopens |
+| Still happening and not yet opened (status `new`) after 24 h | No separate email; listed at the top of the daily digest |
+| Snoozed or ignored group | No (still counted) |
+| **Site down** (2 failed checks in a row, about 2–4 min) | Yes, once |
+| Still down after 1 h | One reminder. After that, nothing until recovery |
+| **Back up** | Yes, with the downtime duration |
+| **Flapping:** down/up more than 3 times in 30 min | One "flapping" email; further changes are merged into that incident until it stays stable for 30 min |
+| Slow (over the threshold for 3 checks in a row) | Yes, once per incident |
+| **Crash loop** (N PM2 restarts in M min) | Yes, once per loop |
+| **Agent disconnected** for 10+ min | Yes, once; again when it reconnects |
+| **Client report** | Yes, each one; at most 5 per hour per project link |
+| SSL or domain expires within 14 days | Daily digest; a separate email at 3 days |
+| PM2 log folder too large, or `pm2-logrotate` missing | Daily digest |
+| New logging scan with a lower score | Daily digest only |
+| Email cap: 80 sent today | Everything after that goes to the digest; one "cap reached" email at 95 |
+
+Every email says why it was sent and when the owner will next hear about the same problem, e.g. "Repeats won't email you again. You'll hear again only on a 10× spike or if it comes back after being fixed."
+
+## 8. Logging checker
+**Why:** errors are only as useful as the logs around them. A PM2 line with no stack and no context gives the owner, and the AI, little to work with.
+
+### 8.1 Scan (static, no AI, no cost)
+Runs in a throwaway container: shallow-clones the repo, parses JS/TS with `ts-morph`, never runs the app's code. It triggers on every push to the default branch (webhook) plus a weekly run. Output: findings plus a **logging score 0–100** per project, shown on the project page with a trend.
+
+| Rule | Checks | Severity |
+|---|---|---|
+| L1 | A real logger is set up (pino, winston or Nest `Logger`), not only `console.*` | Medium |
+| L2 | Process handlers for `unhandledRejection` and `uncaughtException` that log and then exit | High |
+| L3 | A framework error boundary: Nest global exception filter, Express error middleware, Next.js `error.tsx` + `instrumentation.ts` `onRequestError` | High |
+| L4 | Empty catches, or catches that swallow the error (`catch {}`, or `catch (e) { return null }` with no log and no rethrow) | High |
+| L5 | Errors logged without the stack (`logger.error(e.message)` instead of passing `e`) | Medium |
+| L6 | Request or correlation ID in the logs | Low |
+| L7 | **Sensitive data logged:** `req.body`, headers, or fields like password, token, otp, card | High (reported only; never auto-fixed) |
+| L8 | Log level set from env; no debug logging in production | Low |
+| L9 | Outbound calls (axios/fetch/DB) whose failures aren't logged | Medium |
+| L10 | Cron and queue jobs without error logging | Medium |
+
+### 8.2 PR (on click)
+- **One rule per PR, at most 15 files.** Branch `codevaidya/logging-<rule>-<date>`, opened as a **draft**.
+- **Deterministic first:** L1, L2, L3 and L8 use templates per framework (Nest, Express, Next.js). AI only writes the message text for L4, L5, L9 and L10, so each log line says what failed and includes the useful local variables, never secrets.
+- **Diff guard (hard rule):** the PR may only *add* logger calls, imports, and the logger and handler setup files, plus swap `console.error` for the logger. If the diff removes or changes any other line, e.g. control flow, return values or a rethrow, the PR is not opened and the finding is marked "needs a human".
+- **Checks:** runs the repo's lint, typecheck and tests (whatever exists) in the container. If the repo has no tests, the PR says so plainly.
+- **PR description:** the rule, why it matters, the file list, the score before and after, and a short manual checklist.
+- **Container:** fresh per job, CPU, memory and time limits, network only to GitHub, the npm registry and the Anthropic API, a short-lived installation token. It never sees the app's `.env`.
+- After a merge, the next scan marks the findings fixed and the score goes up.
+
+## 9. Logs: read on demand from the client server
+**Rule:** the client server is where the logs live. Code Vaidya reads them only when asked and stores nothing except the short context lines attached to errors.
+
+| Feature | How it works | Stored centrally |
+|---|---|---|
+| **Lines before each error** | When the agent sends an error, it attaches the last 50 stdout and stderr lines of that process (from an in-memory ring buffer of about 200 lines per process). Shown on the issue page with the error line highlighted | Those lines only, with the sampled event |
+| **Live tail** | Logs tab → pick a server and process → the API asks the agent over its WebSocket → lines stream to the browser until stop, tab close, 15 min or 5,000 lines. Filters: out, err, both; text filter | Nothing (audit row only) |
+| **Search recent logs** | Text or regex plus a time range (max 24 h). The agent searches `~/.pm2/logs/*` (including rotated files) and returns up to 500 matching lines, with 3 lines of context each | Nothing (audit row only) |
+| **"Open logs at this time"** | A button on each issue opens a search around the error's timestamp (±2 min) on that process | Nothing |
+
+### Agent connection
+- The agent opens **one outbound WebSocket** to `wss://codevaidya.riroteglobal.com/agent`, authenticated with its secret key. It reconnects with backoff and sends a heartbeat every 30 s. No inbound ports or firewall changes on the client server.
+- **Allowed commands: `tail`, `search`, `stop`. Nothing else.** The agent has no code path that runs shell commands, reads files outside the PM2 log folder, or changes PM2 state.
+- **Scrubbing happens on the client server**, before any line leaves it: bearer tokens, JWTs, `password=`, API-key patterns, emails and card-like numbers are masked. The same scrubber (from `packages/shared`) runs again on the server.
+- **Limits:** one live tail per process at a time, 15 minutes or 5,000 lines per session, search over at most 24 h and 50 MB of files, at most 200 lines per second (extra lines are dropped and counted).
+- **Health:** the agent reports whether `pm2-logrotate` is installed and the size of the log folder; problems go to the daily digest.
+
+## 10. Phases (each one is shippable; each needs approval before it starts)
+| # | Phase | Done when | Size [guess] |
+|---|---|---|---|
+| P0 | **Scaffold:** monorepo, docker-compose (Postgres, MinIO), lint, typecheck, tests, CI, deploy to the VPS. See `docs/phases/P0.md` | `npm run check` passes; an empty dashboard is live at the domain | 1–2 days |
+| P1 | **Registry + login:** GitHub OAuth for one user, project create and edit, keys, report slug | All apps are entered with their repos and URLs | 2 days |
+| P2 | **App status + alert engine:** checker job, incidents (down, slow, flapping), SSL and domain expiry, Resend, the §7 policy for downtime, email cap guard, overview screen | One email when a site goes down, one when it's back | 3 days |
+| P3 | **Issue core:** `packages/shared` fingerprinting and scrubber, ingest API, groups, inbox screen, issue detail, the §7 policy for errors (new, spike, regression) | Tests prove that 1,000 repeats make 1 group and 1 email, and that a 10× spike sends exactly one more | 3 days |
+| P4 | **PM2 agent + logs:** `codevaidya-agent` CLI (init, PM2 bus, multi-line stack join, crash-loop collapse, offline buffer, context lines), WebSocket channel, live tail, search, "open logs at this time", `log_sessions` audit, agent health | A crash on a client server shows as one issue with its context lines; any process can be tailed and searched from the dashboard | 5 days |
+| P5 | **Logging scan:** GitHub App, scan container, rules L1–L10, score and findings on the project page | Every repo has a logging score and a findings list | 3 days |
+| P6 | **Logging PRs:** templates per framework, AI log text, diff guard, checks, draft PR | One click opens a draft PR that only adds logging and passes the checks | 4–5 days |
+| P7 | **Report link:** public page per project, uploads to R2, email on submit | A client can send a screenshot or video through the link | 2 days |
+| P8 | **Browser snippet:** error capture, report button, rrweb replay, screenshot with draw and blur, optional screen recording, replay viewer | The in-app report with replay arrives as an issue | 4–5 days |
+| P9 | **GitHub issues:** "Push to GitHub", webhook marks the issue fixed when the GitHub issue is closed | One click creates the GitHub issue with the stack trace and context lines | 1–2 days |
+| P10 | **AI likely cause:** button, prompt with the context lines, stack trace and relevant repo files, monthly cap | Analysis appears on the issue in under a minute | 2 days |
+| P11 | **Polish:** daily digest, retention cleanup, deploy tracking (agent reports git SHA), roll out to all client apps | Running on every client app for 2 weeks | 2–3 days |
+
+## 11. Security and privacy
+- Ingest keys are public (browser) or secret (agent); stored hashed, with an origin allowlist per project and rate and size limits
+- **The agent is read-only by design:** only `tail`, `search`, `stop`; no shell, no file access outside the PM2 log folder, no PM2 control. Covered by tests that send every other command and expect a refusal
+- Log lines are scrubbed on the client server and again on the server; live tail and search content is never written to the database; every session is audited
+- Only the owner's login can open logs. Log sessions time out after 15 minutes
+- Report links use an unguessable slug, have a rate limit and a file size cap (video 50 MB), and can be rotated
+- Replay masks all inputs by default; network bodies and headers are never captured; the server scrubs emails, tokens and card-like numbers before storing them or sending them to AI
+- Error text, logs, client reports and repo code are untrusted. They go to the AI as data only. The AI's output is either text the owner reads, or a diff that must pass the diff guard and review
+- The PR worker only pushes `codevaidya/*` branches and never pushes to a default branch; enforced in code and covered by a test
+- The scan and PR containers never get the client app's secrets or `.env`
+- GitHub webhook signatures are verified; secrets live only in env vars
+
+## 12. Risks
+- **Email gets missed** → Gmail filter on `alerts@riroteglobal.com`: mark important, with its own phone notification
+- **Client servers without SSH access** → URL checks and the report link still work; no agent, so no logs
+- **Logs contain client customer data** → scrubbing on the client server, no central storage, owner-only access, audit; mention log access in the client's maintenance agreement
+- **Noisy processes flood the live tail** → 200 lines per second cap, a filter before streaming, err-only view as the default
+- **Repos without write access** → scan only; no PRs
+- **Logging PRs that are too noisy** → one rule per PR, a 15-file cap, findings can be ignored
+- **rrweb replay on heavy pages** → 60 s buffer cap, sampled mouse moves, can be switched off per project
+- **Scope creep back to the SaaS version or central log storage** → anything in §2 needs a new decision first

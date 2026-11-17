@@ -1,0 +1,62 @@
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+@media (max-width: 600px) {
+  .topbar {
+    padding: 12px 16px;
+  }
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--f-display);
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  line-height: 1;
+}
+.wmCode {
+  font-family: var(--f-mono);
+  font-weight: 500;
+  color: var(--accent);
+  font-size: 0.82em;
+}
+.wmName {
+  font-family: var(--f-display);
+  font-weight: 700;
+}
+.by {
+  font-family: var(--f-body);
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 12px;
+}
+.nav {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.nav a {
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 500;
+}
+.nav a:hover {
+  color: var(--ink);
+  background: var(--bg);
+}
