@@ -12,7 +12,7 @@ Code Vaidya is a console for one agency owner (Rishabh Sisodiya, Rirote Global).
 5. **Stack is fixed:** Node 22 LTS, TypeScript (strict), npm workspaces, NestJS, Prisma, PostgreSQL 17, pg-boss, Next.js (App Router), zod, Vitest, Resend, Cloudflare R2 (MinIO locally). **Ask before adding any other runtime dependency.**
 6. **`npm run check`** (lint, typecheck, test) must pass before every commit. Every new behaviour gets a test.
 7. **Safety rules that always come with tests:**
-   - The agent is read-only: it accepts only `tail`, `search`, `stop`. No shell execution, no file access outside the PM2 log folder, no PM2 control.
+   - The agent is read-only: it accepts only `tail`, `search`, `stop`. No shell execution, no file access outside the PM2 log folder, no PM2 or systemd control. For systemd it may start only `journalctl` and read-only `systemctl` queries, via `spawn` with `shell: false`, fixed arguments and a unit name validated against the project's list (PLAN.md §9).
    - The PR worker pushes only to `codevaidya/*` branches, never to a default branch.
    - Logging PRs pass the diff guard (PLAN.md §8.2): additions of logging only.
    - Repeats of a known error never send an email (PLAN.md §7).

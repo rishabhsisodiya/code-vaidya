@@ -24,7 +24,7 @@ Example: `DB timeout after 5012ms on order 8812` → `DB timeout after <n>ms on 
 
 ## 2. Fingerprint
 `fingerprint = sha256(source + "|" + errorType + "|" + normalisedMessage + "|" + topFrames)`, shortened to 16 hex characters.
-- `source`: `pm2`, `browser`, `crash_loop`
+- `source`: `pm2`, `systemd`, `browser`, `crash_loop`
 - `errorType`: e.g. `TypeError`; `LogLine` for log lines without a stack
 - `topFrames`: the top 3 **in-app** stack frames as `file:function`. **No line or column numbers**, which change on every deploy. Skip frames from `node_modules`, `node:internal`, bundler runtime and browser extensions. Strip hashes from bundle file names (`main.3f9a1c.js` → `main.js`).
 - Log lines with no stack: fingerprint the normalised line only.
@@ -33,7 +33,7 @@ Example: `DB timeout after 5012ms on order 8812` → `DB timeout after <n>ms on 
 ## 3. Throttle at the source (agent and browser snippet)
 - The same fingerprint is sent at most **once per 30 s**; repeats in between only increase a local counter, which is sent with the next batch as `count`.
 - Events go out in batches (every 5 s or 50 events), gzipped.
-- **Crash loop:** if PM2 restarts the same process 5+ times in 5 min, send **one** `crash_loop` event with the restart count, not one event per restart.
+- **Crash loop:** if PM2 restarts the same process (or systemd restarts the same unit) 5+ times in 5 min, send **one** `crash_loop` event with the restart count, not one event per restart.
 - The agent buffers to disk when offline (cap 10 MB, oldest dropped first).
 
 ## 4. Server side (Postgres, no Redis)
@@ -55,7 +55,7 @@ new ──(opened in dashboard)──► seen ──► working ──► fixed
 
 ## 6. Filters (dropped before grouping)
 - Browser: errors whose top frame is from a browser extension (`chrome-extension://`, `moz-extension://`), cross-origin `Script error.` with no stack, known bot user agents, and events from origins not on the project's allowlist.
-- Agent: lines from PM2 itself that aren't errors; lines matching a project's ignore patterns.
+- Agent: lines from PM2 itself, or systemd's own unit messages (`Started …`, `Stopping …`), that aren't errors; lines matching a project's ignore patterns.
 
 ## 7. Tests that must exist (P3)
 - 1,000 identical events → 1 group with count 1,000 → 1 email

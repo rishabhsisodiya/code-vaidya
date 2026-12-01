@@ -1,21 +1,21 @@
 # Code Vaidya — v1 Plan
 
-Status: **approved for P0** · 2026-11-17 · source of truth for scope. If a decision changes, update this file in the same commit.
+Status: **approved for P0** · 2026-11-17 · updated 2026-11-30 (systemd log source added to v1, decision 15) · source of truth for scope. If a decision changes, update this file in the same commit.
 UI reference: `docs/prototype.html` · Dedup rules: `docs/DEDUP.md`
 
 ## 1. What v1 is
 One console where Rishabh (Rirote Global) sees every client app he built:
-- **Registry:** client, GitHub repo, live URLs, server and PM2 process names, last deploy
+- **Registry:** client, GitHub repo, live URLs, server, and the processes to watch (PM2 process names or systemd unit names), last deploy
 - **App status:** URL checks, response time, expected keyword, SSL and domain expiry
-- **Issue inbox per project:** server errors (PM2), browser errors, downtime and client reports, grouped so that one root cause is one issue
-- **Logs (§9):** the log lines just before each error, a live tail of any PM2 process, and a search of the last 24 h. All of it is read from the client server on demand, never copied wholesale into Code Vaidya
+- **Issue inbox per project:** server errors (PM2 or systemd), browser errors, downtime and client reports, grouped so that one root cause is one issue
+- **Logs (§9):** the log lines just before each error, a live tail of any PM2 process or systemd service, and a search of the last 24 h. All of it is read from the client server on demand, never copied wholesale into Code Vaidya
 - **Client reports:** an in-app "Report a problem" button (page replay, screenshot, optional screen recording) or a private report link
 - **Email alerts to Rishabh only**, through Resend, following the alert policy in §7
 - **Logging checker:** scans each repo for missing or weak logging, scores it, and opens draft PRs that add only logging (§8)
 - **On demand:** push an issue to GitHub; "AI: likely cause" button
 
 ## 2. Not in v1 (needs a new decision before building)
-Multi-tenant SaaS, billing, **AI bug-fix PRs** (logging PRs are in; see §8), **central log storage** (no shipping of all log lines; see §9), Redis, Telegram, WhatsApp and Slack, client-facing emails and weekly reports, systemd and other log sources, GitHub comment commands (`/fix` etc.), PM2 Plus.
+Multi-tenant SaaS, billing, **AI bug-fix PRs** (logging PRs are in; see §8), **central log storage** (no shipping of all log lines; see §9), Redis, Telegram, WhatsApp and Slack, client-facing emails and weekly reports, log sources other than PM2 and systemd (Docker, plain files, syslog), GitHub comment commands (`/fix` etc.), PM2 Plus.
 Every table keeps a `workspace_id` (one fixed workspace for now) so multi-tenant can be added later without a rewrite.
 
 ## 3. Decisions
@@ -35,6 +35,7 @@ Every table keeps a `workspace_id` (one fixed workspace for now) so multi-tenant
 | 12 | Logs | **Read on demand from the client server through the agent; not stored centrally.** The agent keeps one outbound WebSocket to Code Vaidya (no inbound ports) and accepts only three commands: `tail`, `search`, `stop` |
 | 13 | IDs and tables (P0) | **UUID v7** for every `id` (`@default(uuid(7)) @db.Uuid`): time-ordered, native Postgres type, no extra dependency. Every table has `workspace_id`, `created_at`, `updated_at` (append-only tables like `audit_log` skip `updated_at`), snake_case names through `@@map`/`@map`, timestamps as `timestamptz` in UTC |
 | 14 | Versions (P0) | NestJS 12 (ESM only, so every package is ESM), Prisma 7 with the `prisma-client` generator and the `@prisma/adapter-pg` driver adapter (Prisma 7 has no built-in engine), TypeScript 6.0 (typescript-eslint does not support 7 yet), Next.js 16, zod 4, Vitest 5, pg-boss 12. pg-boss queue names allow only letters, digits, `_ - . /`, so jobs are named like `system.heartbeat` |
+| 15 | Log sources | **PM2 and systemd (journald), both in v1.** Each watched process has `source: pm2 \| systemd`. The agent has one `LogSource` interface (`tail`, `search`, `health`, error stream) with `Pm2Source` and `JournaldSource`; everything after it (scrubbing, dedup, WebSocket, limits, dashboard) is shared. journald is read by spawning `journalctl` with fixed arguments and no shell, not through native bindings, so the agent stays pure JS. journald does not separate stdout from stderr, so systemd processes are filtered by **priority** (error, warning, all) instead of out/err; errors are found by content (stack traces, `Error:` lines) plus priority ≤ 3. Added 2026-11-30; first user is NimNim's `nimnim-server` |
 
 ## 4. Infrastructure
 - **Hosting:** Rishabh's VPS. Postgres runs in Docker; the API, worker and web app run under PM2; Nginx terminates TLS (Let's Encrypt). The scan and PR jobs run in throwaway Docker containers from P5.
@@ -43,7 +44,7 @@ Every table keeps a `workspace_id` (one fixed workspace for now) so multi-tenant
 
 ## 5. Architecture
 ```
-Client server: codevaidya-agent (PM2 bus)
+Client server: codevaidya-agent (PM2 bus or journalctl -f)
    ├─ errors + 50 context lines ─► POST /v1/ingest/events ─┐
    └─ outbound WebSocket ◄──── tail / search / stop ───────┼─ API ◄── Dashboard "Logs" tab (owner only)
 Client app: browser snippet (errors + report button) ─► POST /v1/ingest/* ─┤
@@ -63,13 +64,13 @@ Dedup happens twice: in the agent and browser snippet (same fingerprint, sent at
 | Table | Key fields |
 |---|---|
 | `workspaces` | one row for now |
-| `projects` | name, client name, client contact, repo, branch, server label, PM2 process names, notes, `report_slug`, keys (hashed) |
-| `agents` | project, server label, agent version, PM2 processes seen, `connected` flag, last heartbeat, logrotate installed, log folder size |
+| `projects` | name, client name, client contact, repo, branch, server label, watched processes (name + source `pm2`/`systemd`), notes, `report_slug`, keys (hashed) |
+| `agents` | project, server label, agent version, processes seen (PM2 processes and systemd units), `connected` flag, last heartbeat, log health per source (PM2: logrotate installed, log folder size; systemd: journal persistent, journal disk usage vs `SystemMaxUse`, agent can read the journal) |
 | `monitors` | project, URL, interval, expected status and keyword, slow threshold |
 | `check_results` | monitor, ok, status code, ms, error; kept 30 days, then rolled up into daily uptime |
 | `incidents` | monitor, kind (down, slow, flapping), started and ended, `last_alert_at`, `alert_count` |
 | `cert_domain_status` | project, SSL expiry, domain expiry, last checked, `last_alert_at` |
-| `error_groups` | project, fingerprint (unique per project), source (pm2/browser), title, count, first and last seen, status (new, seen, working, fixed, snoozed, ignored), `last_alert_at`, `alert_count`, hourly baseline, github issue number, deploy it started after |
+| `error_groups` | project, fingerprint (unique per project), source (pm2/systemd/browser), title, count, first and last seen, status (new, seen, working, fixed, snoozed, ignored), `last_alert_at`, `alert_count`, hourly baseline, github issue number, deploy it started after |
 | `events` | group, a sample of raw payloads (first 5, then 1 in 100), `context_lines` (up to 50 scrubbed lines before the error) |
 | `log_sessions` | audit only: who, project, process, kind (tail/search), query, started and ended, lines sent. **No log content stored** |
 | `client_reports` | project, reporter name, text, page URL, urgency, browser info, linked group, status |
@@ -101,18 +102,18 @@ Why: one error in a loop can fire 1,000 times an hour. That would use up the Res
 | **Back up** | Yes, with the downtime duration |
 | **Flapping:** down/up more than 3 times in 30 min | One "flapping" email; further changes are merged into that incident until it stays stable for 30 min |
 | Slow (over the threshold for 3 checks in a row) | Yes, once per incident |
-| **Crash loop** (N PM2 restarts in M min) | Yes, once per loop |
+| **Crash loop** (N restarts in M min: PM2 restart events, or systemd "restart counter is at N" / `NRestarts`) | Yes, once per loop |
 | **Agent disconnected** for 10+ min | Yes, once; again when it reconnects |
 | **Client report** | Yes, each one; at most 5 per hour per project link |
 | SSL or domain expires within 14 days | Daily digest; a separate email at 3 days |
-| PM2 log folder too large, or `pm2-logrotate` missing | Daily digest |
+| PM2 log folder too large, or `pm2-logrotate` missing; journal not persistent, near `SystemMaxUse`, or not readable by the agent | Daily digest |
 | New logging scan with a lower score | Daily digest only |
 | Email cap: 80 sent today | Everything after that goes to the digest; one "cap reached" email at 95 |
 
 Every email says why it was sent and when the owner will next hear about the same problem, e.g. "Repeats won't email you again. You'll hear again only on a 10× spike or if it comes back after being fixed."
 
 ## 8. Logging checker
-**Why:** errors are only as useful as the logs around them. A PM2 line with no stack and no context gives the owner, and the AI, little to work with.
+**Why:** errors are only as useful as the logs around them. A log line with no stack and no context gives the owner, and the AI, little to work with.
 
 ### 8.1 Scan (static, no AI, no cost)
 Runs in a throwaway container: shallow-clones the repo, parses JS/TS with `ts-morph`, never runs the app's code. It triggers on every push to the default branch (webhook) plus a weekly run. Output: findings plus a **logging score 0–100** per project, shown on the project page with a trend.
@@ -145,16 +146,18 @@ Runs in a throwaway container: shallow-clones the repo, parses JS/TS with `ts-mo
 | Feature | How it works | Stored centrally |
 |---|---|---|
 | **Lines before each error** | When the agent sends an error, it attaches the last 50 stdout and stderr lines of that process (from an in-memory ring buffer of about 200 lines per process). Shown on the issue page with the error line highlighted | Those lines only, with the sampled event |
-| **Live tail** | Logs tab → pick a server and process → the API asks the agent over its WebSocket → lines stream to the browser until stop, tab close, 15 min or 5,000 lines. Filters: out, err, both; text filter | Nothing (audit row only) |
-| **Search recent logs** | Text or regex plus a time range (max 24 h). The agent searches `~/.pm2/logs/*` (including rotated files) and returns up to 500 matching lines, with 3 lines of context each | Nothing (audit row only) |
+| **Live tail** | Logs tab → pick a server and process → the API asks the agent over its WebSocket → lines stream to the browser until stop, tab close, 15 min or 5,000 lines. Filters: out, err, both (PM2) or priority error, warning, all (systemd); text filter. systemd: `journalctl -u <unit> -f -o json -n 0` | Nothing (audit row only) |
+| **Search recent logs** | Text or regex plus a time range (max 24 h). PM2: the agent searches `~/.pm2/logs/*` (including rotated files). systemd: `journalctl -u <unit> --since … --until … -o json`, filtered in the agent (journald handles rotation). Either way it returns up to 500 matching lines, with 3 lines of context each | Nothing (audit row only) |
 | **"Open logs at this time"** | A button on each issue opens a search around the error's timestamp (±2 min) on that process | Nothing |
 
 ### Agent connection
 - The agent opens **one outbound WebSocket** to `wss://codevaidya.riroteglobal.com/agent`, authenticated with its secret key. It reconnects with backoff and sends a heartbeat every 30 s. No inbound ports or firewall changes on the client server.
-- **Allowed commands: `tail`, `search`, `stop`. Nothing else.** The agent has no code path that runs shell commands, reads files outside the PM2 log folder, or changes PM2 state.
+- **Allowed commands: `tail`, `search`, `stop`. Nothing else.** The agent has no code path that runs shell commands, reads files outside the PM2 log folder, or changes PM2 or systemd state.
+- **systemd reading:** the agent may start only `journalctl` (and `systemctl list-units` / `systemctl show -p NRestarts` for discovery and crash loops) with `spawn`, `shell: false` and an argument list it builds itself. The unit name must be in the project's watched list and match `^[A-Za-z0-9@._-]+\.service$`; user text (search queries) is never passed as an argument, it is matched in the agent. Never `start`, `stop`, `restart` or any other state-changing `systemctl` verb.
+- **Permissions (systemd):** the agent's Linux user is added to the `systemd-journal` group; no root, no sudo.
 - **Scrubbing happens on the client server**, before any line leaves it: bearer tokens, JWTs, `password=`, API-key patterns, emails and card-like numbers are masked. The same scrubber (from `packages/shared`) runs again on the server.
 - **Limits:** one live tail per process at a time, 15 minutes or 5,000 lines per session, search over at most 24 h and 50 MB of files, at most 200 lines per second (extra lines are dropped and counted).
-- **Health:** the agent reports whether `pm2-logrotate` is installed and the size of the log folder; problems go to the daily digest.
+- **Health:** PM2: whether `pm2-logrotate` is installed and the size of the log folder. systemd: whether the journal is persistent (`/var/log/journal`), `journalctl --disk-usage` against `SystemMaxUse`, and whether the agent can read the unit's journal. Problems go to the daily digest.
 
 ## 10. Phases (each one is shippable; each needs approval before it starts)
 | # | Phase | Done when | Size [guess] |
@@ -163,7 +166,7 @@ Runs in a throwaway container: shallow-clones the repo, parses JS/TS with `ts-mo
 | P1 | **Registry + login:** GitHub OAuth for one user, project create and edit, keys, report slug | All apps are entered with their repos and URLs | 2 days |
 | P2 | **App status + alert engine:** checker job, incidents (down, slow, flapping), SSL and domain expiry, Resend, the §7 policy for downtime, email cap guard, overview screen | One email when a site goes down, one when it's back | 3 days |
 | P3 | **Issue core:** `packages/shared` fingerprinting and scrubber, ingest API, groups, inbox screen, issue detail, the §7 policy for errors (new, spike, regression) | Tests prove that 1,000 repeats make 1 group and 1 email, and that a 10× spike sends exactly one more | 3 days |
-| P4 | **PM2 agent + logs:** `codevaidya-agent` CLI (init, PM2 bus, multi-line stack join, crash-loop collapse, offline buffer, context lines), WebSocket channel, live tail, search, "open logs at this time", `log_sessions` audit, agent health | A crash on a client server shows as one issue with its context lines; any process can be tailed and searched from the dashboard | 5 days |
+| P4 | **Agent + logs (PM2 and systemd):** `codevaidya-agent` CLI (init, `LogSource` interface with PM2 bus and journald sources, multi-line stack join, crash-loop collapse, offline buffer, context lines), WebSocket channel, live tail, search, "open logs at this time", `log_sessions` audit, agent health | A crash on a client server shows as one issue with its context lines; any process can be tailed and searched from the dashboard, for both a PM2 app and a systemd service (NimNim's `nimnim-server`) | 6–7 days |
 | P5 | **Logging scan:** GitHub App, scan container, rules L1–L10, score and findings on the project page | Every repo has a logging score and a findings list | 3 days |
 | P6 | **Logging PRs:** templates per framework, AI log text, diff guard, checks, draft PR | One click opens a draft PR that only adds logging and passes the checks | 4–5 days |
 | P7 | **Report link:** public page per project, uploads to R2, email on submit | A client can send a screenshot or video through the link | 2 days |
@@ -174,7 +177,7 @@ Runs in a throwaway container: shallow-clones the repo, parses JS/TS with `ts-mo
 
 ## 11. Security and privacy
 - Ingest keys are public (browser) or secret (agent); stored hashed, with an origin allowlist per project and rate and size limits
-- **The agent is read-only by design:** only `tail`, `search`, `stop`; no shell, no file access outside the PM2 log folder, no PM2 control. Covered by tests that send every other command and expect a refusal
+- **The agent is read-only by design:** only `tail`, `search`, `stop`; no shell, no file access outside the PM2 log folder, no PM2 or systemd control. The only processes it may start are `journalctl` and read-only `systemctl` queries, with fixed arguments and a validated unit name. Covered by tests that send every other command, unknown or invalid unit names, and shell metacharacters, and expect a refusal
 - Log lines are scrubbed on the client server and again on the server; live tail and search content is never written to the database; every session is audited
 - Only the owner's login can open logs. Log sessions time out after 15 minutes
 - Report links use an unguessable slug, have a rate limit and a file size cap (video 50 MB), and can be rotated
@@ -188,7 +191,8 @@ Runs in a throwaway container: shallow-clones the repo, parses JS/TS with `ts-mo
 - **Email gets missed** → Gmail filter on `alerts@riroteglobal.com`: mark important, with its own phone notification
 - **Client servers without SSH access** → URL checks and the report link still work; no agent, so no logs
 - **Logs contain client customer data** → scrubbing on the client server, no central storage, owner-only access, audit; mention log access in the client's maintenance agreement
-- **Noisy processes flood the live tail** → 200 lines per second cap, a filter before streaming, err-only view as the default
+- **Noisy processes flood the live tail** → 200 lines per second cap, a filter before streaming, err-only view (PM2) or error-priority view (systemd) as the default
+- **systemd apps log everything at info priority** → error detection falls back to content (stack traces, `Error:`); the logging checker can suggest priority prefixes (`<3>`) or a logger that sets them
 - **Repos without write access** → scan only; no PRs
 - **Logging PRs that are too noisy** → one rule per PR, a 15-file cap, findings can be ignored
 - **rrweb replay on heavy pages** → 60 s buffer cap, sampled mouse moves, can be switched off per project
