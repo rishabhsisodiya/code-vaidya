@@ -26,7 +26,7 @@ Code Vaidya is a console for one agency owner (Rishabh Sisodiya, Rirote Global).
 - API routes are versioned under `/v1`. Validate every input with zod.
 - Times are stored in UTC and shown in Asia/Kolkata in the UI and emails.
 - Branch per phase: `phase/p0-scaffold`, `phase/p1-registry`, …
-- UI follows the prototype: turmeric accent, IBM Plex Sans body, Familjen Grotesk headings, IBM Plex Mono for code. Logo files are in `docs/brand/`.
+- UI follows `docs/prototype.html` (design approved 2026-12-06, see PLAN.md decision 16): client-first dark rail, view tabs, the shared 24 h timeline on every view, answer-first headlines, plain SaaS words (no themed vocabulary). Warm paper surfaces, turmeric brand (`#B4560F` light / `#E8873F` dark), light and dark themes. Bricolage Grotesque headings, Figtree body, Geist Mono for code, IDs, times and numbers. Tokens are listed at the top of the prototype's CSS and on its Design system page. Logo files are in `docs/brand/`.
 
 ## Report at the end of a phase
 What was built, how to try it, test results, any change to PLAN.md, and open questions.
